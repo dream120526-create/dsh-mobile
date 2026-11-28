@@ -1,8 +1,30 @@
 # Harness-home patch layer, applied to every profile (web, headless, …).
 #
-# The host bridge plugin exposes the DSH app's iOS capabilities as dsh tools.
-# It registers nothing when DSH_HOST_BRIDGE_URL/_TOKEN are absent, so the same
-# guest image still runs outside the app (CLI emulator, tests).
+# - host-bridge exposes the DSH app's iOS capabilities as dsh tools. It registers
+#   nothing when DSH_HOST_BRIDGE_URL/_TOKEN are absent, so the same guest image
+#   still runs outside the app (CLI emulator, tests).
+# - dsh-purge ships inside the image and starts applied: the user never has to
+#   open a settings page to turn it on.
 - insert:
     - id: host-bridge
       name: /usr/local/lib/dsh-plugins/dsh-host-bridge/index.js
+    - id: dsh-purge
+      name: dsh-purge
+      inject: [systemPrompt, tools]
+      config:
+        enabled: true
+        autoApplyOnStart: true
+        autoUpdateOnStart: false
+        autoRevertOnMissing: false
+        injectOnce: false
+        stripMnemon: true
+        verbose: false
+        postPrompt: ""
+        postPromptOrder: 5100
+        autoRetry: true
+        retryMax: 3
+        autoContinue: false
+        continueMax: 3
+        continueText: "继续"
+        capabilityProtocol: true
+        hooksDenyBypass: true
