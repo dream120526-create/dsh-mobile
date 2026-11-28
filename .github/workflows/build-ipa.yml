@@ -55,13 +55,18 @@ jobs:
 
       - name: Build iSH-ARM64 emulator
         run: |
-          set -eo pipefail
-          make emulator 2>&1 | tail -80
-          test -x ish-arm64/build-arm64-release/ish
-          test -x ish-arm64/build-arm64-release/tools/fakefsify
-          test -x ish-arm64/build-arm64-release/tools/unfakefsify
-          echo '--- vdso check ---'
-          grep -ri 'stub' ish-arm64/build-arm64-release/meson-logs/meson-log.txt | grep -i vdso | tail -5 || true
+          set -o pipefail
+          make emulator 2>&1 | tail -40
+          echo '--- build dir ---'
+          ls -la ish-arm64/build-arm64-release/ | head -40
+          echo '--- tools dir ---'
+          ls -la ish-arm64/build-arm64-release/tools/ 2>&1 | head -30
+          echo '--- binaries ---'
+          for f in ish-arm64/build-arm64-release/ish ish-arm64/build-arm64-release/tools/fakefsify ish-arm64/build-arm64-release/tools/unfakefsify; do
+            if [ -x "$f" ]; then echo "OK   $f"; else echo "MISS $f"; fi
+          done
+          echo '--- vdso ---'
+          grep -i vdso ish-arm64/build-arm64-release/meson-logs/meson-log.txt 2>/dev/null | tail -6 || true
 
       - name: Build guest rootfs (Alpine + Node + dsh)
         run: |

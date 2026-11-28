@@ -1,0 +1,35 @@
+# Keep the tree byte-identical on every platform: shell scripts and sources must be LF,
+# otherwise macOS runners execute them with a stray CR and fail with 'command not found'.
+* text=auto eol=lf
+
+*.sh        text eol=lf
+*.bash      text eol=lf
+*.py        text eol=lf
+*.rb        text eol=lf
+*.c         text eol=lf
+*.h         text eol=lf
+*.m         text eol=lf
+*.js        text eol=lf
+*.json      text eol=lf
+*.yml       text eol=lf
+*.yaml      text eol=lf
+*.plist     text eol=lf
+*.pbxproj   text eol=lf
+*.xcconfig  text eol=lf
+*.entitlements text eol=lf
+*.md        text eol=lf
+Makefile    text eol=lf
+
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.gif binary
+*.ico binary
+*.a binary
+*.dylib binary
+*.zip binary
+*.gz binary
+*.tgz binary
+*.pdf binary
+*.xcresult binary
