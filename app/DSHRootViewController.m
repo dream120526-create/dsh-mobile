@@ -20,7 +20,7 @@
 
 static NSString *const kDSHUserAgentSuffix = @" DSH-iOS/1.0";
 
-@interface DSHRootViewController () <WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate>
+@interface DSHRootViewController () <WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate, WKScriptMessageHandler>
 @property (nonatomic) WKWebView *webView;
 @property (nonatomic) DSHStatusOverlayView *overlay;
 @property (nonatomic) UIView *controlBar;
@@ -71,6 +71,19 @@ static NSString *const kDSHUserAgentSuffix = @" DSH-iOS/1.0";
     config.websiteDataStore = WKWebsiteDataStore.defaultDataStore;
     config.applicationNameForUserAgent = kDSHUserAgentSuffix;
     config.defaultWebpagePreferences.allowsContentJavaScript = YES;
+    // The guest composes its own index.html, so guest-side file edits never reach
+    // the page. Language pinning and the mount/error probe go in as a user script.
+    WKUserContentController *uc = config.userContentController;
+    [uc addScriptMessageHandler:(id<WKScriptMessageHandler>)self name:@"dshDiag"];
+    NSString *probePath = [NSBundle.mainBundle pathForResource:@"DSHPhoneProbe" ofType:@"js"];
+    if (probePath != nil) {
+        NSString *probe = [NSString stringWithContentsOfFile:probePath encoding:NSUTF8StringEncoding error:NULL];
+        if (probe.length > 0) {
+            [uc addUserScript:[[WKUserScript alloc] initWithSource:probe
+                                                     injectionTime:WKUserScriptInjectionTimeAtDocumentStart
+                                                  forMainFrameOnly:YES]];
+        }
+    }
     self.webView = [[WKWebView alloc] initWithFrame:CGRectZero configuration:config];
     self.webView.navigationDelegate = self;
     self.webView.UIDelegate = self;
@@ -471,6 +484,14 @@ static const NSTimeInterval kActivityIndicatorVisible = 6;
 
 - (BOOL)canBecomeFirstResponder {
     return YES;
+}
+
+#pragma mark - WKScriptMessageHandler
+
+- (void)userContentController:(WKUserContentController *)controller didReceiveScriptMessage:(WKScriptMessage *)message {
+    if (![message.name isEqualToString:@"dshDiag"])
+        return;
+    [DSHHarness.shared.log append:[NSString stringWithFormat:@"[web] %@", message.body]];
 }
 
 #pragma mark - WKNavigationDelegate
