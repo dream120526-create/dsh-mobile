@@ -22,6 +22,22 @@ mkdir -p "$DSH_HOME"
 install -m 0644 /usr/local/share/dsh/home.patch.yml "$DSH_HOME/cordis.patch.yml"
 [ -d "$DSH_HOME/profiles/web" ] && install -m 0644 /usr/local/share/dsh/cordis.patch.yml "$DSH_HOME/profiles/web/cordis.patch.yml"
 
+# Phone pass: the bundled index.html ships a bare "width=device-width" viewport,
+# which leaves the on-screen keyboard covering the composer on iOS. Patch it in
+# place the first time this image boots; the sed is idempotent.
+WEBROOT=$(find /usr/local/lib/node_modules/@deepseek-ai -type d -name dist -path '*dsh-web-frontend*' 2>/dev/null | head -n 1)
+if [ -n "$WEBROOT" ] && [ -f "$WEBROOT/index.html" ]; then
+    if ! grep -q 'interactive-widget' "$WEBROOT/index.html"; then
+        sed -i 's|content="width=device-width, initial-scale=1"|content="width=device-width, initial-scale=1, interactive-widget=resizes-content"|' "$WEBROOT/index.html" || true
+    fi
+    if [ -f /usr/local/share/dsh/mobile.css ]; then
+        cp /usr/local/share/dsh/mobile.css "$WEBROOT/mobile.css"
+        if ! grep -q 'mobile.css' "$WEBROOT/index.html"; then
+            sed -i 's|</head>|<link rel="stylesheet" href="./mobile.css" /></head>|' "$WEBROOT/index.html" || true
+        fi
+    fi
+fi
+
 cd "$DSH_WORKSPACE"
 
 # --expose-internals: cordis-plugin-hmr needs Node internals; the prebuilt

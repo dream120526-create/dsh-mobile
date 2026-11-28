@@ -1,0 +1,28 @@
+/* DSH mobile pass.
+ * Only the things that are certainly wrong on a phone, nothing cosmetic yet.
+ * Loaded after the bundled stylesheets, so plain selectors win without !important. */
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  overscroll-behavior: none;
+}
+
+@media (max-width: 767px) {
+  /* Long code and diff lines scroll inside their own box instead of widening the page. */
+  pre,
+  code {
+    overflow-wrap: normal;
+  }
+  pre {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  /* Keep the bottom of the page tappable above the home indicator. */
+  body {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+}
