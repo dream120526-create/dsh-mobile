@@ -39,7 +39,7 @@
         self.titleLabel = title;
 
         UILabel *subtitle = [UILabel new];
-        subtitle.text = @"DeepSeek Harness · on-device Linux guest";
+        subtitle.text = @"DeepSeek Harness · 本机 Linux 子系统";
         subtitle.font = [UIFont systemFontOfSize:14 weight:UIFontWeightRegular];
         subtitle.textColor = UIColor.secondaryLabelColor;
         subtitle.textAlignment = NSTextAlignmentCenter;
@@ -88,7 +88,7 @@
         self.retryButton = [self buttonWithTitle:@"Retry" symbol:@"arrow.clockwise" action:@selector(retryTapped) prominent:YES];
         self.retryButton.accessibilityIdentifier = @"dsh.overlay.retry";
         self.terminalButton = [self buttonWithTitle:@"Terminal" symbol:@"terminal" action:@selector(terminalTapped) prominent:NO];
-        self.logButton = [self buttonWithTitle:@"Full log" symbol:@"doc.text" action:@selector(logTapped) prominent:NO];
+        self.logButton = [self buttonWithTitle:@"完整日志" symbol:@"doc.text" action:@selector(logTapped) prominent:NO];
 
         UIStackView *buttons = [[UIStackView alloc] initWithArrangedSubviews:@[self.retryButton, self.terminalButton, self.logButton]];
         buttons.axis = UILayoutConstraintAxisHorizontal;
@@ -230,7 +230,7 @@
                                           : 0.9f + 0.1f * (float) (1 - exp(-(done - self.expected) / 15.0));
     [self.progress setProgress:fraction animated:YES];
     if (left > 0.5)
-        self.elapsedLabel.text = [NSString stringWithFormat:@"%.0f s elapsed · about %.0f s left", done, left];
+        self.elapsedLabel.text = [NSString stringWithFormat:@"已用 %.0f 秒 · 预计还剩 %.0f 秒", done, left];
     else
         self.elapsedLabel.text = [NSString stringWithFormat:@"%.0f s elapsed · almost there (this device usually takes ~%.0f s)", done, self.expected];
 }
