@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   build:
-    # macos-15 is arm64 and has a large runner pool. macos-26 runs dry slower to schedule.
+    # arm64 macOS runner, large pool. macos-26 queues much longer.
     runs-on: macos-15
     timeout-minutes: 300
     env:
@@ -26,12 +26,7 @@ jobs:
 
       - name: Toolchain report
         run: |
-          sw_vers
-          uname -m
-          xcodebuild -version
-          node -v
-          npm -v
-          ruby -v
+          sw_vers; uname -m; xcodebuild -version; node -v; npm -v; ruby -v
 
       - name: Select Xcode 26.3
         run: sudo xcode-select -s /Applications/Xcode_26.3.app/Contents/Developer
@@ -44,17 +39,35 @@ jobs:
           echo "/opt/homebrew/opt/lld/bin" >> $GITHUB_PATH
           echo "/opt/homebrew/opt/llvm/bin" >> $GITHUB_PATH
 
-      - name: Verify linker and tools
+      - name: Normalize permissions
+        run: |
+          set -eux
+          find . -path ./.git -prune -o -type f \( -name '*.sh' -o -name '*.bash' \) -print0 | xargs -0 chmod +x
+          chmod +x ish-arm64/deps/libapps/hterm/bin/mkdist || true
+          file ish-arm64/vdso/arm64/check-cc-arm64.sh
+          head -3 ish-arm64/app/xcode-meson.sh | cat -A | head -3
+
+      - name: Verify toolchain
         run: |
           which ld.lld && ld.lld --version
-          which meson ninja ruby
-          ruby -e 'require "xcodeproj"; puts xcodeproj_version' || ruby -e 'puts Gem.user_dir'
+          which meson ninja ruby python3
+          ruby -e 'require "xcodeproj"; puts Xcodeproj::VERSION'
 
       - name: Build iSH-ARM64 emulator
-        run: make emulator 2>&1 | tail -60
+        run: |
+          set -eo pipefail
+          make emulator 2>&1 | tail -80
+          test -x ish-arm64/build-arm64-release/ish
+          test -x ish-arm64/build-arm64-release/tools/fakefsify
+          test -x ish-arm64/build-arm64-release/tools/unfakefsify
+          echo '--- vdso check ---'
+          grep -ri 'stub' ish-arm64/build-arm64-release/meson-logs/meson-log.txt | grep -i vdso | tail -5 || true
 
       - name: Build guest rootfs (Alpine + Node + dsh)
-        run: make rootfs 2>&1 | tail -80
+        run: |
+          set -eo pipefail
+          make rootfs 2>&1 | tail -100
+          ls -lh build/root.tar.gz
 
       - name: Generate Xcode project
         run: make project
@@ -67,12 +80,13 @@ jobs:
             -derivedDataPath build/dd \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" CODE_SIGN_ENTITLEMENTS="" DEVELOPMENT_TEAM="" \
-            build 2>&1 | tee build-xcode.log | tail -50
+            build 2>&1 | tee build-xcode.log | tail -60
 
       - name: Package unsigned IPA
         run: |
+          set -eux
           APP=build/dd/Build/Products/Release-iphoneos/DSH.app
-          test -d "$APP" || { echo 'app not found'; ls -R build/dd/Build/Products | head -50; exit 1; }
+          test -d "$APP" || { echo 'app missing'; find build/dd/Build/Products -maxdepth 2; exit 1; }
           mkdir -p out/Payload
           cp -R "$APP" out/Payload/
           ls -la out/Payload/DSH.app | head -20
@@ -95,6 +109,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: build-logs
-          path: |
-            build-xcode.log
+          path: build-xcode.log
           if-no-files-found: ignore
