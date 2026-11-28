@@ -23,19 +23,27 @@ install -m 0644 /usr/local/share/dsh/home.patch.yml "$DSH_HOME/cordis.patch.yml"
 [ -d "$DSH_HOME/profiles/web" ] && install -m 0644 /usr/local/share/dsh/cordis.patch.yml "$DSH_HOME/profiles/web/cordis.patch.yml"
 
 # Phone pass: the bundled index.html ships a bare "width=device-width" viewport,
-# which leaves the on-screen keyboard covering the composer on iOS. Patch it in
-# place the first time this image boots; the sed is idempotent.
-WEBROOT=$(find /usr/local/lib/node_modules/@deepseek-ai -type d -name dist -path '*dsh-web-frontend*' 2>/dev/null | head -n 1)
-if [ -n "$WEBROOT" ] && [ -f "$WEBROOT/index.html" ]; then
+# which leaves the on-screen keyboard covering the composer on iOS. The path is
+# hard-coded on purpose — a find(1) over node_modules costs minutes under the
+# emulator and pushed the readiness probe past its deadline.
+WEBROOT=/usr/local/lib/node_modules/@deepseek-ai/dsh-web-frontend/dist
+echo "[dsh-serve] starting on port $PORT"
+if [ -f "$WEBROOT/index.html" ]; then
     if ! grep -q 'interactive-widget' "$WEBROOT/index.html"; then
         sed -i 's|content="width=device-width, initial-scale=1"|content="width=device-width, initial-scale=1, interactive-widget=resizes-content"|' "$WEBROOT/index.html" || true
+        echo "[dsh-serve] viewport patched"
     fi
-    if [ -f /usr/local/share/dsh/mobile.css ]; then
+    if ! grep -q 'dsh-mobile-locale' "$WEBROOT/index.html"; then
+        sed -i 's|<meta charset="utf-8" />|<meta charset="utf-8" /><script>/*dsh-mobile-locale*/Object.defineProperty(navigator,"languages",{get:function(){return ["zh-CN","zh"]}});Object.defineProperty(navigator,"language",{get:function(){return "zh-CN"}});</script>|' "$WEBROOT/index.html" || true
+        echo "[dsh-serve] locale pinned to zh"
+    fi
+    if [ -f /usr/local/share/dsh/mobile.css ] && ! grep -q 'mobile.css' "$WEBROOT/index.html"; then
         cp /usr/local/share/dsh/mobile.css "$WEBROOT/mobile.css"
-        if ! grep -q 'mobile.css' "$WEBROOT/index.html"; then
-            sed -i 's|</head>|<link rel="stylesheet" href="./mobile.css" /></head>|' "$WEBROOT/index.html" || true
-        fi
+        sed -i 's|</head>|<link rel="stylesheet" href="./mobile.css" /></head>|' "$WEBROOT/index.html" || true
+        echo "[dsh-serve] mobile.css installed"
     fi
+else
+    echo "[dsh-serve] WARN webroot missing: $WEBROOT"
 fi
 
 cd "$DSH_WORKSPACE"

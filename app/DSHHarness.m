@@ -64,7 +64,7 @@ NSString *DSHHarnessStateName(DSHHarnessState state) {
         _serverExecutable = @"/usr/local/bin/dsh-serve";
         _extraEnvironment = @{};
         _preferredPort = 3080;
-        _startupTimeout = 240;
+        _startupTimeout = 480;
         _maxConsecutiveCrashes = 4;
         _state = DSHHarnessStateIdle;
         _healthCheckCompletions = [NSMutableArray array];
