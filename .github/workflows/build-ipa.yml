@@ -78,6 +78,17 @@ jobs:
       - name: Generate Xcode project
         run: make project
 
+      # Boots the real guest image in the emulator and waits for dsh-serve to answer.
+      # This is the only place the web stack gets exercised before a phone does;
+      # it is advisory so a slow runner cannot block the ipa.
+      - name: Guest integration test (dsh boot timing)
+        continue-on-error: true
+        timeout-minutes: 25
+        run: |
+          set -o pipefail
+          chmod +x tests/rootfs-test.sh
+          DSH_BOOT_TIMEOUT=300 tests/rootfs-test.sh 2>&1 | tail -90
+
       - name: Build app without signing
         run: |
           set -o pipefail
