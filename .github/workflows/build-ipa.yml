@@ -1,0 +1,100 @@
+name: Build unsigned IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}-${{ github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    # macos-15 is arm64 and has a large runner pool. macos-26 runs dry slower to schedule.
+    runs-on: macos-15
+    timeout-minutes: 300
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: 1
+      HOMEBREW_NO_INSTALL_CLEANUP: 1
+      HOMEBREW_NO_ENV_HINTS: 1
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Toolchain report
+        run: |
+          sw_vers
+          uname -m
+          xcodebuild -version
+          node -v
+          npm -v
+          ruby -v
+
+      - name: Select Xcode 26.3
+        run: sudo xcode-select -s /Applications/Xcode_26.3.app/Contents/Developer
+
+      - name: Install build dependencies
+        run: |
+          brew install meson ninja lld llvm
+          gem install --user-install --no-document xcodeproj
+          echo "$(ruby -e 'puts Gem.user_dir')/bin" >> $GITHUB_PATH
+          echo "/opt/homebrew/opt/lld/bin" >> $GITHUB_PATH
+          echo "/opt/homebrew/opt/llvm/bin" >> $GITHUB_PATH
+
+      - name: Verify linker and tools
+        run: |
+          which ld.lld && ld.lld --version
+          which meson ninja ruby
+          ruby -e 'require "xcodeproj"; puts xcodeproj_version' || ruby -e 'puts Gem.user_dir'
+
+      - name: Build iSH-ARM64 emulator
+        run: make emulator 2>&1 | tail -60
+
+      - name: Build guest rootfs (Alpine + Node + dsh)
+        run: make rootfs 2>&1 | tail -80
+
+      - name: Generate Xcode project
+        run: make project
+
+      - name: Build app without signing
+        run: |
+          set -o pipefail
+          xcodebuild -project DSH.xcodeproj -scheme DSH -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath build/dd \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" CODE_SIGN_ENTITLEMENTS="" DEVELOPMENT_TEAM="" \
+            build 2>&1 | tee build-xcode.log | tail -50
+
+      - name: Package unsigned IPA
+        run: |
+          APP=build/dd/Build/Products/Release-iphoneos/DSH.app
+          test -d "$APP" || { echo 'app not found'; ls -R build/dd/Build/Products | head -50; exit 1; }
+          mkdir -p out/Payload
+          cp -R "$APP" out/Payload/
+          ls -la out/Payload/DSH.app | head -20
+          du -sh out/Payload/DSH.app
+          cd out && zip -qry DSH-unsigned.ipa Payload
+          shasum -a 256 DSH-unsigned.ipa | tee sha256.txt
+          du -sh DSH-unsigned.ipa
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: dsh-unsigned-ipa
+          path: |
+            out/DSH-unsigned.ipa
+            out/sha256.txt
+          if-no-files-found: error
+
+      - name: Upload logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-logs
+          path: |
+            build-xcode.log
+          if-no-files-found: ignore
