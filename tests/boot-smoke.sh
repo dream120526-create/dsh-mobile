@@ -35,9 +35,12 @@ trap cleanup EXIT
 start=$(date +%s)
 ready=0
 for i in $(seq 1 "$LIMIT"); do
-    if curl -fs -o /dev/null "http://127.0.0.1:$PORT/" 2>/dev/null; then
+    # The iSH CLI does not forward the guest loopback the way the app does, so a
+    # host curl is not a reliable readiness signal here. The server prints its URL
+    # once it is listening, which is what we look for.
+    if grep -q 'dsh web: http' "$WORK/serve.log" 2>/dev/null; then
         ready=1
-        echo "READY after $(( $(date +%s) - start ))s"
+        echo "SERVING after $(( $(date +%s) - start ))s"
         break
     fi
     if [ $((i % 30)) -eq 0 ]; then

@@ -86,6 +86,13 @@ cp "$ISH_SRC"/app/RootfsPatch.bundle/files/lib/*.js payload/lib/
 overlay_ver=$(/usr/libexec/PlistBuddy -c 'Print :version' "$ISH_SRC/app/RootfsPatch.bundle/manifest.plist")
 mkdir -p payload/ish && printf '%s\n' "$overlay_ver" > payload/ish/overlay-version
 cp -R "$ROOT/rootfs/overlay/." payload/
+# Source maps and type declarations are never read at runtime, and every byte in
+# this tree costs import time inside the emulator. dsh 0.2.x made the tree three
+# times larger, so trim what cannot possibly execute.
+find payload/usr/local/lib/node_modules -name '*.map' -delete 2>/dev/null || true
+find payload/usr/local/lib/node_modules -name '*.d.ts' -delete 2>/dev/null || true
+find payload/usr/local/lib/node_modules -name '*.d.mts' -delete 2>/dev/null || true
+find payload/usr/local/lib/node_modules -type d \( -name test -o -name tests -o -name __tests__ -o -name docs -o -name examples -o -name .github \) -prune -exec rm -rf {} + 2>/dev/null || true
 find payload -name '._*' -delete
 # BSD tar otherwise serialises extended attributes as AppleDouble `._*` files
 # when this payload is unpacked by the Linux guest.
