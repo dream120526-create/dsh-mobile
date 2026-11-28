@@ -23,7 +23,9 @@ void do_uname(struct uname *uts) {
 
     memset(uts, 0, sizeof(struct uname));
     strcpy(uts->system, "Linux");
-    strcpy(uts->hostname, hostname);
+    // The guest field is 65 bytes; CI hostnames are longer, and the unchecked
+    // copy tripped FORTIFY (SIGTRAP in stpcpy) before the guest could boot.
+    strncpy(uts->hostname, hostname, sizeof(uts->hostname) - 1);
     strcpy(uts->release, "4.20.69-ish");
     snprintf(uts->version, sizeof(uts->version), "%s %s %s", uname_version, __DATE__, __TIME__);
 #if defined(GUEST_ARM64)
