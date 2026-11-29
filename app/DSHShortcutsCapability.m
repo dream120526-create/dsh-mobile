@@ -32,7 +32,7 @@ NSString *const DSHCapabilityShortcutsRun = @"shortcuts.run";
 + (void)installOn:(DSHHostBridge *)bridge {
     [DSHCapabilityRegistry.shared registerCapability:
         [[DSHCapability alloc] initWithIdentifier:DSHCapabilityShortcutsRun
-                                            title:@"Shortcuts"
+                                            title:@"快捷指令"
                                           details:@"Runs one of your shortcuts by name. A shortcut can do anything you built it to do, and running one leaves DSH."
                                              gate:DSHCapabilityGatePerCall
                                  enabledByDefault:YES

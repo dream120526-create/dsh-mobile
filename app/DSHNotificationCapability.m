@@ -70,7 +70,7 @@ static NSLock *sLock = nil;
 + (void)installOn:(DSHHostBridge *)bridge {
     DSHCapability *capability =
         [[DSHCapability alloc] initWithIdentifier:DSHCapabilityNotify
-                                            title:@"Notifications"
+                                            title:@"通知"
                                           details:@"Lets the agent notify you when a long task finishes. At most 10 an hour."
                                              gate:DSHCapabilityGateSystemPermission
                                  enabledByDefault:YES

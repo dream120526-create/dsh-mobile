@@ -42,7 +42,7 @@ static const NSTimeInterval kSheetTimeout = 180;
 + (void)installOn:(DSHHostBridge *)bridge {
     [DSHCapabilityRegistry.shared registerCapability:
         [[DSHCapability alloc] initWithIdentifier:DSHCapabilityShare
-                                            title:@"Share sheet"
+                                            title:@"分享面板"
                                           details:@"Lets the agent offer text to the iOS share sheet. DSH asks every time, and shows you the text."
                                              gate:DSHCapabilityGatePerCall
                                  enabledByDefault:YES

@@ -4,6 +4,7 @@
 //
 
 #import "DSHAppDelegate.h"
+#import "DSHCloudEnvironment.h"
 #import "DSHBootCoordinator.h"
 #import "DSHHarness.h"
 #import "DSHRootViewController.h"
@@ -51,6 +52,21 @@ static void DSHRepairPreferencesPollutedByLegacyTests(void) {
     // Kicks off image import → kernel boot → data migration → harness start.
     [DSHBootCoordinator.shared start];
     return YES;
+}
+
+// Leaving the app is the signal to put the cloud box back to sleep: it bills by
+// the minute and the free plan suspends on idle anyway. A short grace period keeps
+// a quick app-switch from tearing the box down.
+- (void)applicationDidEnterBackground:(UIApplication *)application {
+    if (![NSUserDefaults.standardUserDefaults boolForKey:@"dsh.environment.cloud"])
+        return;
+    UIBackgroundTaskIdentifier task = [application beginBackgroundTaskWithName:@"cloud-suspend" expirationHandler:^{}];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t) (45.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        if (application.applicationState == UIApplicationStateBackground) {
+            [DSHCloudEnvironment.shared sleep];
+        }
+        [application endBackgroundTask:task];
+    });
 }
 
 - (void)applicationWillEnterForeground:(UIApplication *)application {

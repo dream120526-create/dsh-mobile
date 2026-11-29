@@ -101,7 +101,7 @@ static DSHLocationFix *sPrompt;
 + (void)installOn:(DSHHostBridge *)bridge {
     DSHCapability *capability =
         [[DSHCapability alloc] initWithIdentifier:DSHCapabilityLocationRead
-                                            title:@"Location"
+                                            title:@"定位"
                                           details:@"One fix at a time, when the agent asks. DSH never tracks you in the background."
                                              gate:DSHCapabilityGateSystemPermission
                                  enabledByDefault:YES

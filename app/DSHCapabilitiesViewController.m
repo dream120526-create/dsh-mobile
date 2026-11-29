@@ -76,8 +76,8 @@
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
-    if (section == 0) return @"What the agent can read";
-    if (section == 1) return @"What the agent can change";
+    if (section == 0) return @"Agent 可以读取的内容";
+    if (section == 1) return @"Agent 可以改动的内容";
     return @"Bridge";
 }
 
@@ -100,7 +100,7 @@
     if (indexPath.section == 2) {
         if (indexPath.row == 1) {
             cell.textLabel.text = @"Activity";
-            cell.detailTextLabel.text = @"Everything the agent has done — the tools it ran and the capabilities it used.";
+            cell.detailTextLabel.text = @"Agent 做过的每件事——跑过的工具、用过的能力。";
             cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
             cell.accessibilityIdentifier = @"dsh.capability.activity";
             return cell;
@@ -109,7 +109,7 @@
         cell.textLabel.text = bridge.isRunning ? @"Running" : @"Not running";
         cell.detailTextLabel.text = bridge.isRunning
             ? [NSString stringWithFormat:@"%@ · %lu requests served", bridge.baseURLString, (unsigned long) bridge.requestCount]
-            : @"The guest cannot reach any device capability.";
+            : @"Linux 子系统当前连不上任何设备能力。";
         cell.selectionStyle = UITableViewCellSelectionStyleNone;
         cell.accessibilityIdentifier = @"dsh.capability.bridge";
         return cell;
@@ -117,8 +117,8 @@
 
     DSHCapability *capability = [self capabilityAt:indexPath];
     if (capability == nil) {
-        cell.textLabel.text = @"Still starting…";
-        cell.detailTextLabel.text = @"Capabilities appear once the guest has booted.";
+        cell.textLabel.text = @"还在启动中…";
+        cell.detailTextLabel.text = @"Linux 子系统启动完成后，这里才会列出能力。";
         cell.selectionStyle = UITableViewCellSelectionStyleNone;
         cell.accessibilityIdentifier = @"dsh.capability.empty";
         return cell;

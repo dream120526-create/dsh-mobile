@@ -239,7 +239,7 @@ static const NSInteger kMaxDays = 366;
 + (void)installOn:(DSHHostBridge *)bridge {
     DSHCapabilityRegistry *registry = DSHCapabilityRegistry.shared;
     DSHCapability *calendar = [[DSHCapability alloc] initWithIdentifier:DSHCapabilityCalendarRead
-                                                                  title:@"Calendar (read)"
+                                                                  title:@"日历（读取）"
                                                                 details:@"Events from your calendars, so the agent can answer questions about your schedule."
                                                                    gate:DSHCapabilityGateSystemPermission
                                                        enabledByDefault:YES
@@ -248,7 +248,7 @@ static const NSInteger kMaxDays = 366;
     [registry registerCapability:calendar];
 
     DSHCapability *reminders = [[DSHCapability alloc] initWithIdentifier:DSHCapabilityRemindersRead
-                                                                  title:@"Reminders (read)"
+                                                                  title:@"提醒事项（读取）"
                                                                 details:@"Your reminders and their due dates."
                                                                    gate:DSHCapabilityGateSystemPermission
                                                        enabledByDefault:YES
@@ -267,7 +267,7 @@ static const NSInteger kMaxDays = 366;
     }];
 
     DSHCapability *calendarWrite = [[DSHCapability alloc] initWithIdentifier:DSHCapabilityCalendarWrite
-                                                                       title:@"Calendar (create)"
+                                                                       title:@"日历（创建）"
                                                                      details:@"Lets the agent add events to your calendar."
                                                                         gate:DSHCapabilityGatePerCall
                                                             enabledByDefault:YES
@@ -276,7 +276,7 @@ static const NSInteger kMaxDays = 366;
     [registry registerCapability:calendarWrite];
 
     DSHCapability *remindersWrite = [[DSHCapability alloc] initWithIdentifier:DSHCapabilityRemindersWrite
-                                                                       title:@"Reminders (create)"
+                                                                       title:@"提醒事项（创建）"
                                                                      details:@"Lets the agent add reminders."
                                                                         gate:DSHCapabilityGatePerCall
                                                             enabledByDefault:YES

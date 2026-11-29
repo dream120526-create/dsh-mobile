@@ -80,13 +80,13 @@ static const NSTimeInterval kPickerTimeout = 120;
 + (void)installOn:(DSHHostBridge *)bridge {
     DSHCapabilityRegistry *registry = DSHCapabilityRegistry.shared;
     [registry registerCapability:[[DSHCapability alloc] initWithIdentifier:DSHCapabilityFilesImport
-                                                                    title:@"Files (import)"
+                                                                    title:@"文件（导入）"
                                                                   details:@"Opens the file picker so you can hand a file to the agent. You choose the file."
                                                                      gate:DSHCapabilityGateEnabledOnly
                                                          enabledByDefault:YES
                                                                 available:YES]];
     [registry registerCapability:[[DSHCapability alloc] initWithIdentifier:DSHCapabilityFilesExport
-                                                                    title:@"Files (export)"
+                                                                    title:@"文件（导出）"
                                                                   details:@"Lets the agent save a file out of DSH; you choose where it goes."
                                                                      gate:DSHCapabilityGatePerCall
                                                          enabledByDefault:YES

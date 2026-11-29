@@ -117,7 +117,7 @@ static const NSInteger kMaxLimit = 25;
 + (void)installOn:(DSHHostBridge *)bridge {
     DSHCapability *capability =
         [[DSHCapability alloc] initWithIdentifier:DSHCapabilityContactsRead
-                                            title:@"Contacts (read)"
+                                            title:@"通讯录（读取）"
                                           details:@"Look up a person by name. The agent has to name who it wants; it cannot list everyone."
                                              gate:DSHCapabilityGateSystemPermission
                                  enabledByDefault:YES

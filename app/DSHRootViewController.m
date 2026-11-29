@@ -5,6 +5,7 @@
 
 #import "DSHRootViewController.h"
 #import "DSHHarness.h"
+#import "DSHCloudEnvironment.h"
 #import "DSHBootCoordinator.h"
 #import "DSHLogViewController.h"
 #import "DSHCapabilitiesViewController.h"
@@ -199,10 +200,10 @@ static NSString *const kDSHUserAgentSuffix = @" DSH-iOS/1.0";
 - (UIMenu *)buildMenu {
     __weak typeof(self) weakSelf = self;
     UIAction *reload = [UIAction actionWithTitle:@"重新载入" image:[UIImage systemImageNamed:@"arrow.clockwise"] identifier:@"dsh.reload" handler:^(UIAction *a) { [weakSelf reloadWebView]; }];
-    UIAction *terminal = [UIAction actionWithTitle:@"Terminal" image:[UIImage systemImageNamed:@"terminal"] identifier:@"dsh.terminal.menu" handler:^(UIAction *a) { [weakSelf presentTerminal]; }];
+    UIAction *terminal = [UIAction actionWithTitle:@"终端" image:[UIImage systemImageNamed:@"terminal"] identifier:@"dsh.terminal.menu" handler:^(UIAction *a) { [weakSelf presentTerminal]; }];
     UIAction *capabilities = [UIAction actionWithTitle:@"系统能力" image:[UIImage systemImageNamed:@"switch.2"] identifier:@"dsh.capabilities" handler:^(UIAction *a) { [weakSelf presentCapabilities]; }];
-    UIAction *activity = [UIAction actionWithTitle:@"Activity" image:[UIImage systemImageNamed:@"list.bullet.rectangle"] identifier:@"dsh.activity" handler:^(UIAction *a) { [weakSelf presentActivity]; }];
-    UIAction *log = [UIAction actionWithTitle:@"Server Log" image:[UIImage systemImageNamed:@"doc.text.magnifyingglass"] identifier:@"dsh.log" handler:^(UIAction *a) { [weakSelf presentLog]; }];
+    UIAction *activity = [UIAction actionWithTitle:@"活动记录" image:[UIImage systemImageNamed:@"list.bullet.rectangle"] identifier:@"dsh.activity" handler:^(UIAction *a) { [weakSelf presentActivity]; }];
+    UIAction *log = [UIAction actionWithTitle:@"服务日志" image:[UIImage systemImageNamed:@"doc.text.magnifyingglass"] identifier:@"dsh.log" handler:^(UIAction *a) { [weakSelf presentLog]; }];
     UIAction *restart = [UIAction actionWithTitle:@"重启 Harness" image:[UIImage systemImageNamed:@"arrow.triangle.2.circlepath"] identifier:@"dsh.restart" handler:^(UIAction *a) { [weakSelf confirmRestart]; }];
     restart.attributes = UIMenuElementAttributesDestructive;
     UIAction *repair = [UIAction actionWithTitle:@"修复 Linux 环境" image:[UIImage systemImageNamed:@"wrench.and.screwdriver"] identifier:@"dsh.repair" handler:^(UIAction *a) { [weakSelf confirmRepair]; }];
@@ -210,6 +211,15 @@ static NSString *const kDSHUserAgentSuffix = @" DSH-iOS/1.0";
         NSURL *url = DSHHarness.shared.baseURL;
         if (url) [UIApplication.sharedApplication openURL:url options:@{} completionHandler:nil];
     }];
+    BOOL cloudOn = [NSUserDefaults.standardUserDefaults boolForKey:@"dsh.environment.cloud"];
+    UIAction *environment = [UIAction actionWithTitle:(cloudOn ? @"环境：云端（点此切本机）" : @"环境：本机（点此切云端）")
+                                           image:[UIImage systemImageNamed:@"cloud"]
+                                      identifier:@"dsh.environment"
+                                         handler:^(UIAction *a) { [weakSelf toggleEnvironment]; }];
+    UIAction *cloudSetup = [UIAction actionWithTitle:@"云端设置"
+                                             image:[UIImage systemImageNamed:@"gearshape.2"]
+                                        identifier:@"dsh.cloudsetup"
+                                           handler:^(UIAction *a) { [weakSelf presentCloudSetup]; }];
     BOOL liteOn = [NSUserDefaults.standardUserDefaults boolForKey:@"dsh.liteProfile"];
     UIAction *profile = [UIAction actionWithTitle:(liteOn ? @"启动档位：精简（点此切完整）" : @"启动档位：完整（点此切精简）")
                                            image:[UIImage systemImageNamed:@"gauge.with.dots.needle.33percent"]
@@ -226,7 +236,7 @@ static NSString *const kDSHUserAgentSuffix = @" DSH-iOS/1.0";
     }];
     UIAction *about = [UIAction actionWithTitle:@"关于 DSH" image:[UIImage systemImageNamed:@"info.circle"] identifier:@"dsh.about" handler:^(UIAction *a) { [weakSelf presentAbout]; }];
     NSMutableArray<UIMenuElement *> *children = [NSMutableArray arrayWithObjects:reload, terminal, nil];
-    [children addObjectsFromArray:@[capabilities, activity, log, profile, [UIMenu menuWithTitle:@"" image:nil identifier:nil options:UIMenuOptionsDisplayInline children:@[safari, restart, repair]], about]];
+    [children addObjectsFromArray:@[environment, cloudSetup, capabilities, activity, log, profile, [UIMenu menuWithTitle:@"" image:nil identifier:nil options:UIMenuOptionsDisplayInline children:@[safari, restart, repair]], about]];
     return [UIMenu menuWithChildren:children];
 }
 
@@ -285,6 +295,64 @@ static NSString *const kDSHUserAgentSuffix = @" DSH-iOS/1.0";
         });
     }];
     [task resume];
+}
+
+// Switching environments tears the current transport down and rebuilds it; the
+// cloud side additionally wakes the box before the web view is pointed at it.
+- (void)toggleEnvironment {
+    NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
+    BOOL next = ![d boolForKey:@"dsh.environment.cloud"];
+    [d setBool:next forKey:@"dsh.environment.cloud"];
+    [DSHHarness.shared.log append:[NSString stringWithFormat:@"[env] switched to %@", next ? @"cloud" : @"local"]];
+    self.pageLoaded = NO;
+    if (next) {
+        if (!DSHCloudEnvironment.shared.configured) {
+            [self presentCloudSetup];
+            return;
+        }
+        [self.overlay showStarting:@"正在唤醒云端机器…"];
+        __weak typeof(self) weakSelf = self;
+        [DSHCloudEnvironment.shared wakeWithCompletion:^(BOOL ok, NSString *detail) {
+            if (!ok) {
+                [weakSelf.overlay showFailure:detail ?: @"云端机器没起来"];
+                return;
+            }
+            [weakSelf primeCookiesThenLoad];
+        }];
+        return;
+    }
+    [DSHHarness.shared restart];
+}
+
+- (void)presentCloudSetup {
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"云端环境"
+                                                                  message:@"填发布出来的地址、token、机器 ID 和 API key"
+                                                           preferredStyle:UIAlertControllerStyleAlert];
+    NSArray<NSString *> *keys = @[@"baseURL", @"token", @"machineId", @"apiKey"];
+    NSArray<NSString *> *hints = @[@"https://xxx.instabox.tech", @"token", @"m_...", @"ibk_..."];
+    NSArray<NSString *> *current = @[DSHCloudEnvironment.shared.baseURLString ?: @"",
+                                     DSHCloudEnvironment.shared.token ?: @"",
+                                     DSHCloudEnvironment.shared.machineId ?: @"",
+                                     [NSUserDefaults.standardUserDefaults stringForKey:@"dsh.cloud.apiKey"] ?: @""];
+    for (NSUInteger i = 0; i < keys.count; i++) {
+        [alert addTextFieldWithConfigurationHandler:^(UITextField *field) {
+            field.placeholder = hints[i];
+            field.text = current[i];
+            field.autocapitalizationType = UITextAutocapitalizationTypeNone;
+            field.autocorrectionType = UITextAutocorrectionTypeNo;
+        }];
+    }
+    __weak typeof(self) weakSelf = self;
+    [alert addAction:[UIAlertAction actionWithTitle:@"保存" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+        [DSHCloudEnvironment.shared updateBaseURL:alert.textFields[0].text
+                                            token:alert.textFields[1].text
+                                        machineId:alert.textFields[2].text
+                                           apiKey:alert.textFields[3].text];
+        [DSHHarness.shared.log append:@"[env] cloud settings saved"];
+        (void) weakSelf;
+    }]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
 }
 
 #pragma mark - Harness state
@@ -557,7 +625,13 @@ static const NSTimeInterval kActivityIndicatorVisible = 6;
 
 - (BOOL)isHarnessURL:(NSURL *)url {
     NSURL *base = DSHHarness.shared.baseURL;
-    return base != nil && [url.host isEqualToString:base.host] && [url.port isEqual:base.port ?: @80];
+    if (base == nil)
+        return NO;
+    // In the cloud the harness lives behind a published HTTPS host, so compare the
+    // authority only — the port belongs to the proxy, not to us.
+    if ([NSUserDefaults.standardUserDefaults boolForKey:@"dsh.environment.cloud"])
+        return [url.host isEqualToString:base.host];
+    return [url.host isEqualToString:base.host] && [url.port isEqual:base.port ?: @80];
 }
 
 - (void)webView:(WKWebView *)webView decidePolicyForNavigationAction:(WKNavigationAction *)action decisionHandler:(void (^)(WKNavigationActionPolicy))decisionHandler {

@@ -4,6 +4,7 @@
 //
 
 #import "DSHHarness.h"
+#import "DSHCloudEnvironment.h"
 #import "DSHPortAllocator.h"
 #import "DSHReadinessProbe.h"
 #import "DSHGuestLauncher.h"
@@ -88,6 +89,14 @@ NSString *DSHHarnessStateName(DSHHarnessState state) {
 - (NSURL *)baseURL {
     if (self.port == 0)
         return nil;
+    if ([DSHCloudEnvironment.shared.baseURLString length] > 0
+        && [NSUserDefaults.standardUserDefaults boolForKey:@"dsh.environment.cloud"]) {
+        NSString *remote = DSHCloudEnvironment.shared.baseURLString;
+        NSString *token = DSHCloudEnvironment.shared.token;
+        if (token.length > 0)
+            remote = [remote stringByAppendingFormat:@"?token=%@", token];
+        return [NSURL URLWithString:remote];
+    }
     NSString *text = [NSString stringWithFormat:@"http://127.0.0.1:%u/", self.port];
     if (self.launchToken.length > 0)
         text = [text stringByAppendingFormat:@"?token=%@", self.launchToken];
@@ -125,6 +134,12 @@ NSString *DSHHarnessStateName(DSHHarnessState state) {
     self.userStopped = NO;
     if (self.state == DSHHarnessStateStarting || self.state == DSHHarnessStateReady)
         return;
+    // Cloud environment: nothing runs on this device, the web view talks to the box.
+    if ([NSUserDefaults.standardUserDefaults boolForKey:@"dsh.environment.cloud"]) {
+        [self.log append:@"[cloud] environment = cloud (no local guest)"];
+        self.state = DSHHarnessStateReady;
+        return;
+    }
     if (self.recentPersistentFailureCount >= self.maxConsecutiveCrashes) {
         self.lastError = @"The harness failed repeatedly across recent launches. Use Restart Harness to try again, or Repair Linux Environment if it continues.";
         [self.log append:@"[dsh-ios] persistent crash-loop fuse is open"];
