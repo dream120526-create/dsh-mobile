@@ -75,8 +75,14 @@ cd "$DSH_WORKSPACE" || { echo "[dsh-serve] cannot enter $DSH_WORKSPACE" >&2; exi
 # to show whether the patch layers actually reached the profile.
 if [ "${DSH_DEBUG_DUMP:-0}" = "1" ]; then
     echo "[dsh-serve] composed configuration:"
+    # Redirected to a file on purpose: piping into head raises SIGPIPE on the
+    # dump process, and a killed profile run can leave state the real boot then
+    # waits on.
     node --expose-internals /usr/local/lib/node_modules/@deepseek-ai/dsh/lib/bin.js \
-        --profile web --dump-config 2>&1 | head -160 || echo "[dsh-serve] dump-config failed"
+        --profile web --dump-config > /tmp/dsh-dump.txt 2>&1 \
+        || echo "[dsh-serve] dump-config exited non-zero"
+    echo "[dsh-serve] composed configuration ($(wc -l < /tmp/dsh-dump.txt) lines):"
+    head -120 /tmp/dsh-dump.txt
     echo "[dsh-serve] end of configuration"
 fi
 

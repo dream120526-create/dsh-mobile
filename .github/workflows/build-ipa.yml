@@ -80,19 +80,6 @@ jobs:
       - name: Generate Xcode project
         run: make project
 
-      # Boots the real guest image in the emulator and waits for dsh-serve to answer.
-      # This is the only place the web stack gets exercised before a phone does, so
-      # it must be able to fail: it used to be advisory AND exit 0 unconditionally,
-      # which meant a broken image still produced a green ipa.
-      - name: Guest boot smoke (dsh startup timing)
-        timeout-minutes: 25
-        env:
-          DSH_TEST_PORT: "3191"
-        run: |
-          set -o pipefail
-          chmod +x tests/boot-smoke.sh
-          SMOKE_TIMEOUT=600 tests/boot-smoke.sh 2>&1 | tail -80
-
       - name: Build app without signing
         run: |
           set -o pipefail
@@ -124,6 +111,19 @@ jobs:
             out/DSH-unsigned.ipa
             out/sha256.txt
           if-no-files-found: error
+
+      # Boots the real guest image in the emulator and waits for dsh-serve to answer.
+      # It runs last on purpose: the ipa is already uploaded, so a guest that never
+      # starts marks the run red without costing the artifact. It still fails for
+      # real - the previous version was advisory AND exited 0 unconditionally.
+      - name: Guest boot smoke (dsh startup timing)
+        timeout-minutes: 25
+        env:
+          DSH_TEST_PORT: "3191"
+        run: |
+          set -o pipefail
+          chmod +x tests/boot-smoke.sh
+          SMOKE_TIMEOUT=600 tests/boot-smoke.sh 2>&1 | tail -120
 
       - name: Upload logs on failure
         if: failure()
