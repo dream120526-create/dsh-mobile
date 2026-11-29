@@ -274,7 +274,7 @@ export function apply(ctx) {
       const query = new URLSearchParams();
       if (days !== undefined) query.set("days", String(days));
       if (limit !== undefined) query.set("limit", String(limit));
-      const suffix = query.toString();
+      const suffix = query.toString().replace(/\+/g, '%20');
       return call(`/v1/calendar/events${suffix ? `?${suffix}` : ""}`);
     },
     presentCall: (args) => ({
@@ -335,7 +335,7 @@ export function apply(ctx) {
       const query = new URLSearchParams();
       if (completed) query.set("completed", "true");
       if (limit !== undefined) query.set("limit", String(limit));
-      const suffix = query.toString();
+      const suffix = query.toString().replace(/\+/g, '%20');
       return call(`/v1/reminders${suffix ? `?${suffix}` : ""}`);
     },
     presentCall: () => ({ card: "generic", title: "Read reminders", kind: "other" }),
@@ -477,7 +477,7 @@ export function apply(ctx) {
       const query = new URLSearchParams();
       if (days !== undefined) query.set("days", String(days));
       if (limit !== undefined) query.set("limit", String(limit));
-      const suffix = query.toString();
+      const suffix = query.toString().replace(/\+/g, '%20');
       return call(`/v1/health/${metric}${suffix ? `?${suffix}` : ""}`);
     },
     presentCall: (args) => ({
@@ -616,7 +616,9 @@ export function apply(ctx) {
       if (!query) throw new Error("query is required: name the person to look up");
       const params = new URLSearchParams({ q: query });
       if (limit !== undefined) params.set("limit", String(limit));
-      return call(`/v1/contacts?${params}`);
+      // URLSearchParams emits "+" for a space, and the host decodes a query that
+      // way too now — but %20 is what every other client sends, so keep it plain.
+      return call(`/v1/contacts?${params.toString().replace(/\+/g, "%20")}`);
     },
     presentCall: (args) => ({ card: "generic", title: `Look up “${args.query}” in contacts`, kind: "other" }),
   }));

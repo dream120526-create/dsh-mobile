@@ -197,6 +197,15 @@ static const NSTimeInterval kSocketTimeout = 15;
     }
 }
 
+/// Decodes one application/x-www-form-urlencoded component. `+` means space,
+/// which is what URLSearchParams emits for a query like "Ada Lovelace" —
+/// stringByRemovingPercentEncoding leaves it alone, so the guest used to search
+/// for the literal text "Ada+Lovelace" and match nothing.
+- (NSString *)decodeQueryComponent:(NSString *)raw {
+    NSString *spaced = [raw stringByReplacingOccurrencesOfString:@"+" withString:@" "];
+    return [spaced stringByRemovingPercentEncoding] ?: spaced;
+}
+
 - (NSString *)baseURLString {
     return self.running ? [NSString stringWithFormat:@"http://127.0.0.1:%u", self.port] : nil;
 }
@@ -320,9 +329,20 @@ static const NSTimeInterval kSocketTimeout = 15;
     NSMutableDictionary<NSString *, NSString *> *query = [NSMutableDictionary dictionary];
     if (parts.count > 1) {
         for (NSString *pair in [parts[1] componentsSeparatedByString:@"&"]) {
-            NSArray<NSString *> *kv = [pair componentsSeparatedByString:@"="];
-            if (kv.count == 2)
-                query[kv[0].stringByRemovingPercentEncoding ?: kv[0]] = kv[1].stringByRemovingPercentEncoding ?: kv[1];
+            if (pair.length == 0)
+                continue;
+            NSRange equals = [pair rangeOfString:@"="];
+            if (equals.location == NSNotFound) {
+                NSString *key = [self decodeQueryComponent:pair];
+                if (key.length > 0)
+                    query[key] = @"";
+                continue;
+            }
+            // Split on the first "=" only: a value may legitimately contain one.
+            NSString *key = [self decodeQueryComponent:[pair substringToIndex:equals.location]];
+            NSString *value = [self decodeQueryComponent:[pair substringFromIndex:NSMaxRange(equals)]];
+            if (key.length > 0)
+                query[key] = value;
         }
     }
 

@@ -93,6 +93,28 @@ static NSString *const kDSHUserAgentSuffix = @" DSH-iOS/1.0";
     // the page. Language pinning and the mount/error probe go in as a user script.
     WKUserContentController *uc = config.userContentController;
     [uc addScriptMessageHandler:(id<WKScriptMessageHandler>)self name:@"dshDiag"];
+    // The page is composed by the server at request time, so a CSS file shipped in
+    // the guest never reaches it. These are the things that are plainly wrong on a
+    // phone: the bottom of the page sits under the home indicator, and one long code
+    // line widens the whole layout instead of scrolling inside its own block.
+    // Injected at document end so it wins over the bundled stylesheets.
+    NSString *mobileCSS =
+        @"html{-webkit-text-size-adjust:100%;text-size-adjust:100%}"
+        @"body{overscroll-behavior:none;padding-bottom:env(safe-area-inset-bottom,0px)}"
+        @"pre{overflow-x:auto;-webkit-overflow-scrolling:touch}"
+        @"@media(max-width:767px){pre,code{overflow-wrap:normal}}";
+    NSString *mobileCSSLiteral = [mobileCSS stringByReplacingOccurrencesOfString:@"\\" withString:@"\\\\"];
+    mobileCSSLiteral = [mobileCSSLiteral stringByReplacingOccurrencesOfString:@"\"" withString:@"\\\""];
+    NSString *inject = [NSString stringWithFormat:
+        @"(function(){try{"
+         @"var s=document.createElement('style');s.id='dsh-ios-mobile';"
+         @"s.textContent=\"%@\";"
+         @"(document.head||document.documentElement).appendChild(s);"
+         @"}catch(e){}})();",
+        mobileCSSLiteral];
+    [uc addUserScript:[[WKUserScript alloc] initWithSource:inject
+                                             injectionTime:WKUserScriptInjectionTimeAtDocumentEnd
+                                          forMainFrameOnly:YES]];
     NSString *probePath = [NSBundle.mainBundle pathForResource:@"DSHPhoneProbe" ofType:@"js"];
     if (probePath != nil) {
         NSString *probe = [NSString stringWithContentsOfFile:probePath encoding:NSUTF8StringEncoding error:NULL];

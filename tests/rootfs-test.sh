@@ -177,19 +177,34 @@ kill $STUB_PID $MOCK_PID 2>/dev/null
 echo "== boot dsh-serve on 127.0.0.1:$PORT (timeout ${BOOT_TIMEOUT}s)"
 start=$(date +%s)
 ( "$ISH_BUILD/ish" -f "$WORK/fakefs" /bin/sh -c "DSH_PORT=$PORT dsh-serve" 2>&1 | filter > "$WORK/dsh-serve.log" ) &
+# The root path answers 401 without the launch token, so a plain curl -f could
+# never succeed: this loop used to burn the whole timeout and report the server
+# as unreachable. Lift the token out of the log the way the app does.
+token=""
+base="http://127.0.0.1:$PORT/"
 up=0
 for _ in $(seq 1 "$BOOT_TIMEOUT"); do
     sleep 1
-    if curl -fs -o "$WORK/index.html" "http://127.0.0.1:$PORT/"; then up=1; break; fi
+    if [ -z "$token" ]; then
+        token=$(grep -o '[?&]token=[A-Za-z0-9_-]*' "$WORK/dsh-serve.log" 2>/dev/null | head -1 | cut -d= -f2)
+        if [ -n "$token" ]; then
+            base="http://127.0.0.1:$PORT/?token=$token"
+        fi
+    fi
+    if curl -fsL -o "$WORK/index.html" "$base"; then up=1; break; fi
 done
 elapsed=$(( $(date +%s) - start ))
 check "web UI reachable from host loopback (${elapsed}s)" test "$up" = 1
 check "index carries __DSH_BOOT__ manifest" grep -q '__DSH_BOOT__' "$WORK/index.html"
 plugin_url=$(grep -o '/plugins/[^"]*client.js?rev=[0-9a-f]*' "$WORK/index.html" | head -1)
-code=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT$plugin_url")
-check "client plugin bundle served ($plugin_url -> $code)" test "$code" = 200
+# An empty match used to curl the index instead, get 200, and pass.
+check "index references a client plugin bundle" test -n "$plugin_url"
+if [ -n "$plugin_url" ]; then
+    code=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT$plugin_url")
+    check "client plugin bundle served ($plugin_url -> $code)" test "$code" = 200
+fi
 sleep 5
-check "server still alive after 5s" curl -fs -o /dev/null "http://127.0.0.1:$PORT/"
+check "server still alive after 5s" curl -fsL -o /dev/null "$base"
 grep -Eq 'fatal|Error:' "$WORK/dsh-serve.log"; noerr=$?
 check "no fatal error in dsh-serve log" test "$noerr" != 0
 

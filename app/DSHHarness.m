@@ -165,12 +165,22 @@ NSString *DSHHarnessStateName(DSHHarnessState state) {
 }
 
 - (void)restart {
-    NSAssert(NSThread.isMainThread, @"restart on main");
-    [self.log append:@"[dsh-ios] restart requested"];
+    [self restartResettingCrashFuse:YES];
+}
+
+/// A restart the user asked for is a fresh start, so the crash fuse resets. A
+/// restart the health check started is not: that path used to clear the counter
+/// every time, so a server that failed on every launch could be relaunched
+/// forever from the foreground without ever reaching the limit.
+- (void)restartResettingCrashFuse:(BOOL)resetFuse {
+    NSAssert(NSThread.isMainThread, @"restartResettingCrashFuse on main");
+    [self.log append:resetFuse ? @"[dsh-ios] restart requested" : @"[dsh-ios] restart requested by the health check"];
     [self stop];
     self.userStopped = NO;
-    self.consecutiveCrashes = 0;
-    [self clearPersistentFailures];
+    if (resetFuse) {
+        self.consecutiveCrashes = 0;
+        [self clearPersistentFailures];
+    }
     self.restartCount++;
     if (self.isCloudMode) {
         // In the cloud "restart" means "wake the box again"; it must never reach
@@ -390,7 +400,7 @@ NSString *DSHHarnessStateName(DSHHarnessState state) {
                 [self.log append:@"[cloud] health check failed; the box is probably asleep"];
             } else {
                 [self.log append:@"[dsh-ios] health check failed; restarting server"];
-                [self restart];
+                [self restartResettingCrashFuse:NO];
             }
         }
         for (void (^callback)(BOOL) in completions)

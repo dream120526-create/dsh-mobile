@@ -1,6 +1,10 @@
 /* DSH mobile pass.
  * Only the things that are certainly wrong on a phone, nothing cosmetic yet.
- * Loaded after the bundled stylesheets, so plain selectors win without !important. */
+ *
+ * NOT LOADED. The page is composed by the server at request time, so nothing
+ * copied into the guest ever reaches it. The live copy is the WKUserScript in
+ * app/DSHRootViewController.m (-buildWebView); keep the two in sync or delete
+ * this file. It stays as the readable form of those rules. */
 
 html {
   -webkit-text-size-adjust: 100%;
