@@ -14,6 +14,12 @@ PORT="${DSH_PORT:-3080}"
 
 mkdir -p "$DSH_WORKSPACE"
 
+# Node 22 can cache compiled bytecode. This guest runs jitless under an emulator,
+# so without the cache every launch re-parses the same couple of hundred modules
+# and the readiness probe times out. The first boot fills it; later boots reuse it.
+export NODE_COMPILE_CACHE="${NODE_COMPILE_CACHE:-$DSH_HOME/v8-cache}"
+mkdir -p "$NODE_COMPILE_CACHE"
+
 # Keep the patches this image ships in place. A harness home migrated from an
 # older image (see DSHRootUpgrader) carries that image's copies, which would
 # silently pin old settings — and would drop plugins this image adds, such as

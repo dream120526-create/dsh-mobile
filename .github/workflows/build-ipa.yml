@@ -89,7 +89,7 @@ jobs:
         run: |
           set -o pipefail
           chmod +x tests/boot-smoke.sh
-          SMOKE_TIMEOUT=300 tests/boot-smoke.sh 2>&1 | tail -80
+          SMOKE_TIMEOUT=600 tests/boot-smoke.sh 2>&1 | tail -80
 
       - name: Build app without signing
         run: |

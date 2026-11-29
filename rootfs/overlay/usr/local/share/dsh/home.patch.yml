@@ -8,23 +8,19 @@
 - insert:
     - id: host-bridge
       name: /usr/local/lib/dsh-plugins/dsh-host-bridge/index.js
-    - id: dsh-purge
-      name: dsh-purge
-      inject: [systemPrompt, tools]
-      config:
-        enabled: true
-        autoApplyOnStart: true
-        autoUpdateOnStart: false
-        autoRevertOnMissing: false
-        injectOnce: false
-        stripMnemon: true
-        verbose: false
-        postPrompt: ""
-        postPromptOrder: 5100
-        autoRetry: true
-        retryMax: 3
-        autoContinue: false
-        continueMax: 3
-        continueText: "继续"
-        capabilityProtocol: true
-        hooksDenyBypass: true
+    # dsh-purge stays installed but unmounted until the base boot is proven:
+    # with the plugin active the guest printed nothing for 300s, while the same
+    # build without it reached its listen URL in 180s. Re-enable once we know
+    # which part of its start-up is the cost.
+    # - id: dsh-purge
+    #   name: dsh-purge
+    #   inject: [systemPrompt, tools]
+    #   config:
+    #     enabled: true
+    #     autoApplyOnStart: true
+    #     stripMnemon: true
+    #     verbose: false
+    #     autoRetry: true
+    #     retryMax: 3
+    #     capabilityProtocol: true
+    #     hooksDenyBypass: true
