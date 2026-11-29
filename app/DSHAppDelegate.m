@@ -56,7 +56,12 @@ static void DSHRepairPreferencesPollutedByLegacyTests(void) {
 - (void)applicationWillEnterForeground:(UIApplication *)application {
     // Suspension may have broken the guest's sockets. Confirm the server still
     // answers; DSHHarness restarts it otherwise and the UI reloads.
-    [DSHHarness.shared verifyAliveWithCompletion:nil];
+    // The guest is frozen while suspended and needs a moment of CPU before its
+    // loopback socket answers again. Probing immediately reported it dead and
+    // restarted the whole harness on a half-second trip to the app switcher.
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t) (2.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        [DSHHarness.shared verifyAliveWithCompletion:nil];
+    });
 }
 
 @end

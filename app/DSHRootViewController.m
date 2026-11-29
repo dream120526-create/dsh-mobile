@@ -250,7 +250,41 @@ static NSString *const kDSHUserAgentSuffix = @" DSH-iOS/1.0";
     if (DSHHarness.shared.state != DSHHarnessStateReady)
         return;
     [DSHHarness.shared.log append:@"[dsh-ios] reloading with the launch token"];
-    [self loadHarness];
+    [self primeCookiesThenLoad];
+}
+
+// The server hands out its session as a SameSite=Strict cookie on the token
+// redirect. WKWebView will not reuse it for the page's own XHR/fetch traffic on
+// http://127.0.0.1, so every /api call came back 'Load failed'. Prime the store
+// with the cookie ourselves before showing the page.
+- (void)primeCookiesThenLoad {
+    NSURL *url = DSHHarness.shared.baseURL;
+    NSString *query = url.query ?: @"";
+    if (![query containsString:@"token="]) {
+        [self loadHarness];
+        return;
+    }
+    NSURLSessionDataTask *task = [NSURLSession.sharedSession dataTaskWithURL:url
+                                                         completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+        NSMutableArray<NSHTTPCookie *> *cookies = [NSMutableArray array];
+        if ([response isKindOfClass:NSHTTPURLResponse.class]) {
+            NSArray<NSHTTPCookie *> *fromHeaders = [NSHTTPCookie cookiesWithResponseHeaderFields:((NSHTTPURLResponse *) response).allHeaderFields
+                                                                                        forURL:url];
+            if (fromHeaders) [cookies addObjectsFromArray:fromHeaders];
+        }
+        [cookies addObjectsFromArray:NSHTTPCookieStorage.sharedHTTPCookieStorage.cookies];
+        WKHTTPCookieStore *store = WKWebsiteDataStore.defaultDataStore.httpCookieStore;
+        dispatch_group_t group = dispatch_group_create();
+        for (NSHTTPCookie *cookie in cookies) {
+            dispatch_group_enter(group);
+            [store setCookie:cookie completionHandler:^{ dispatch_group_leave(group); }];
+        }
+        dispatch_group_notify(group, dispatch_get_main_queue(), ^{
+            [DSHHarness.shared.log append:[NSString stringWithFormat:@"[web] primed %lu cookies", (unsigned long) cookies.count]];
+            [self loadHarness];
+        });
+    }];
+    [task resume];
 }
 
 #pragma mark - Harness state
@@ -309,7 +343,7 @@ static NSString *const kDSHUserAgentSuffix = @" DSH-iOS/1.0";
             break;
         case DSHHarnessStateReady:
             if (!self.pageLoaded || self.loadedPort != h.port)
-                [self loadHarness];
+                [self primeCookiesThenLoad];
             else
                 [self.overlay hide];
             break;
