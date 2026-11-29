@@ -1,0 +1,5 @@
+# Lite profile: only what the app itself needs. No prompt rewriting, no slider,
+# no third-party plugin loading — this is the one to boot when the phone is slow.
+- insert:
+    - id: host-bridge
+      name: /usr/local/lib/dsh-plugins/dsh-host-bridge/index.js

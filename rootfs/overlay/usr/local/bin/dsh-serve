@@ -25,7 +25,15 @@ mkdir -p "$NODE_COMPILE_CACHE"
 # silently pin old settings — and would drop plugins this image adds, such as
 # the host bridge.
 mkdir -p "$DSH_HOME"
-install -m 0644 /usr/local/share/dsh/home.patch.yml "$DSH_HOME/cordis.patch.yml"
+# DSH_LITE=1 boots the minimal profile: the full one loads dsh-purge and the
+# Codex slider, which is what makes a cold start expensive on this hardware.
+if [ "${DSH_LITE:-0}" = "1" ]; then
+    install -m 0644 /usr/local/share/dsh/home-lite.patch.yml "$DSH_HOME/cordis.patch.yml"
+    echo "[dsh-serve] profile=lite"
+else
+    install -m 0644 /usr/local/share/dsh/home.patch.yml "$DSH_HOME/cordis.patch.yml"
+    echo "[dsh-serve] profile=full"
+fi
 [ -d "$DSH_HOME/profiles/web" ] && install -m 0644 /usr/local/share/dsh/cordis.patch.yml "$DSH_HOME/profiles/web/cordis.patch.yml"
 
 # The web server composes its own index.html at request time, so patching the

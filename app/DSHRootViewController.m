@@ -206,9 +206,23 @@ static NSString *const kDSHUserAgentSuffix = @" DSH-iOS/1.0";
         NSURL *url = DSHHarness.shared.baseURL;
         if (url) [UIApplication.sharedApplication openURL:url options:@{} completionHandler:nil];
     }];
+    BOOL liteOn = [NSUserDefaults.standardUserDefaults boolForKey:@"dsh.liteProfile"];
+    UIAction *profile = [UIAction actionWithTitle:(liteOn ? @"启动档位：精简（点此切完整）" : @"启动档位：完整（点此切精简）")
+                                           image:[UIImage systemImageNamed:@"gauge.with.dots.needle.33percent"]
+                                      identifier:@"dsh.profile"
+                                         handler:^(UIAction *a) {
+        NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+        BOOL next = ![defaults boolForKey:@"dsh.liteProfile"];
+        [defaults setBool:next forKey:@"dsh.liteProfile"];
+        UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"启动档位已切换"
+                                                                     message:(next ? @"下次启动用精简档：不加载破甲与滑条，启动更快。" : @"下次启动用完整档：功能齐全，启动更慢。")
+                                                              preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:@"知道了" style:UIAlertActionStyleDefault handler:nil]];
+        [weakSelf presentViewController:alert animated:YES completion:nil];
+    }];
     UIAction *about = [UIAction actionWithTitle:@"关于 DSH" image:[UIImage systemImageNamed:@"info.circle"] identifier:@"dsh.about" handler:^(UIAction *a) { [weakSelf presentAbout]; }];
     NSMutableArray<UIMenuElement *> *children = [NSMutableArray arrayWithObjects:reload, terminal, nil];
-    [children addObjectsFromArray:@[capabilities, activity, log, [UIMenu menuWithTitle:@"" image:nil identifier:nil options:UIMenuOptionsDisplayInline children:@[safari, restart, repair]], about]];
+    [children addObjectsFromArray:@[capabilities, activity, log, profile, [UIMenu menuWithTitle:@"" image:nil identifier:nil options:UIMenuOptionsDisplayInline children:@[safari, restart, repair]], about]];
     return [UIMenu menuWithChildren:children];
 }
 

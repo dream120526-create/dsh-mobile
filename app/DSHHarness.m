@@ -162,6 +162,10 @@ NSString *DSHHarnessStateName(DSHHarnessState state) {
     self.state = DSHHarnessStateStarting;
 
     NSMutableDictionary *env = [self.extraEnvironment mutableCopy];
+    // The lite profile skips dsh-purge and the Codex slider; it is the difference
+    // between a boot that finishes and one that does not on older phones.
+    if ([NSUserDefaults.standardUserDefaults boolForKey:@"dsh.liteProfile"])
+        env[@"DSH_LITE"] = @"1";
     env[@"DSH_PORT"] = [NSString stringWithFormat:@"%u", port];
     [self.log append:[NSString stringWithFormat:@"[dsh-ios] launching %@ on port %u", self.serverExecutable, port]];
 
