@@ -56,6 +56,10 @@ static NSString *const kDSHUserAgentSuffix = @" DSH-iOS/1.0";
     [DSHTurnPresence.shared start];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(turnWasInterrupted:)
                                                name:DSHTurnWasInterruptedNotification object:nil];
+    // The launch token only shows up in the log after the server prints its URL,
+    // which is after readiness. Reload once it lands, or the page stays empty.
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(launchTokenArrived:)
+                                               name:@"DSHLaunchTokenDidArriveNotification" object:nil];
     [self applyHarnessState];
 }
 
@@ -240,6 +244,13 @@ static NSString *const kDSHUserAgentSuffix = @" DSH-iOS/1.0";
         [self.overlay.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
         [self.overlay.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
     ]];
+}
+
+- (void)launchTokenArrived:(NSNotification *)note {
+    if (DSHHarness.shared.state != DSHHarnessStateReady)
+        return;
+    [DSHHarness.shared.log append:@"[dsh-ios] reloading with the launch token"];
+    [self loadHarness];
 }
 
 #pragma mark - Harness state

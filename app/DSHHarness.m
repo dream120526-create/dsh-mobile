@@ -33,6 +33,9 @@ NSString *DSHHarnessStateName(DSHHarnessState state) {
 @property (nonatomic, readwrite) uint16_t port;
 @property (nonatomic, readwrite) DSHLogBuffer *log;
 @property (nonatomic, readwrite) NSUInteger restartCount;
+
+/// Token dsh prints on start-up; the web view must redeem it once to get its cookie.
+@property (nonatomic, copy, nullable) NSString *launchToken;
 @property (nonatomic, readwrite, nullable) NSString *lastError;
 @property (nonatomic, readwrite) int guestPid;
 @property (nonatomic, readwrite) NSTimeInterval lastStartupDuration;
@@ -85,7 +88,10 @@ NSString *DSHHarnessStateName(DSHHarnessState state) {
 - (NSURL *)baseURL {
     if (self.port == 0)
         return nil;
-    return [NSURL URLWithString:[NSString stringWithFormat:@"http://127.0.0.1:%u/", self.port]];
+    NSString *text = [NSString stringWithFormat:@"http://127.0.0.1:%u/", self.port];
+    if (self.launchToken.length > 0)
+        text = [text stringByAppendingFormat:@"?token=%@", self.launchToken];
+    return [NSURL URLWithString:text];
 }
 
 - (void)setState:(DSHHarnessState)state {
@@ -94,6 +100,22 @@ NSString *DSHHarnessStateName(DSHHarnessState state) {
     _state = state;
     [self.log append:[NSString stringWithFormat:@"[dsh-ios] state -> %@", DSHHarnessStateName(state)]];
     [NSNotificationCenter.defaultCenter postNotificationName:DSHHarnessStateDidChangeNotification object:self];
+}
+
+/// dsh prints `dsh web: http://127.0.0.1:PORT/?token=...` once it listens. That
+/// token is the only way in: every other request gets 401, which is why the web
+/// view used to mount an empty document.
+- (void)noteLaunchTokenInLine:(NSString *)line {
+    NSRange marker = [line rangeOfString:@"?token="];
+    if (marker.location == NSNotFound)
+        return;
+    NSString *rest = [line substringFromIndex:NSMaxRange(marker)];
+    NSString *token = [[rest componentsSeparatedByCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet] firstObject];
+    if (token.length < 8 || [token isEqualToString:self.launchToken])
+        return;
+    self.launchToken = token;
+    [self.log append:@"[dsh-ios] captured launch token for the web view"];
+    [NSNotificationCenter.defaultCenter postNotificationName:@"DSHLaunchTokenDidArriveNotification" object:self];
 }
 
 #pragma mark - Control
@@ -175,6 +197,7 @@ NSString *DSHHarnessStateName(DSHHarnessState state) {
                                   environment:env
                                          line:^(NSString *line, BOOL isStdErr) {
         [weakSelf.log append:line];
+        [weakSelf noteLaunchTokenInLine:line];
     } exit:^(int exitCode) {
         dispatch_async(dispatch_get_main_queue(), ^{
             [weakSelf processExitedWithCode:exitCode generation:generation];
