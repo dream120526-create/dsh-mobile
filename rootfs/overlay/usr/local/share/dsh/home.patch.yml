@@ -1,3 +1,4 @@
+# dsh-ios-home-layer v1
 # Harness-home layer, seeded once into $DSH_HOME/cordis.patch.yml on first boot.
 # After that the file belongs to the user: plugins installed from the web UI write
 # to it, so dsh-serve must never overwrite it again.

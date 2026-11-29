@@ -28,32 +28,51 @@ mkdir -p "$DSH_HOME" || { echo "[dsh-serve] cannot create $DSH_HOME" >&2; exit 1
 export NODE_COMPILE_CACHE="${NODE_COMPILE_CACHE:-$DSH_HOME/v8-cache}"
 mkdir -p "$NODE_COMPILE_CACHE" 2>/dev/null || echo "[dsh-serve] warning: no bytecode cache (read-only home?)"
 
-# The image layer is applied on every launch through --patch, so it can never be
-# lost, and it can never overwrite anything the user changed.
 IMAGE_LAYER=/usr/local/share/dsh/image.patch.yml
+HOME_LAYER=/usr/local/share/dsh/home.patch.yml
 if [ ! -f "$IMAGE_LAYER" ]; then
     echo "[dsh-serve] missing $IMAGE_LAYER" >&2
     exit 1
 fi
 
-# The optional layer is seeded exactly once. This file is where the plugin manager
-# writes when the user installs something from the web UI, so overwriting it on
-# boot silently deleted every plugin the user had added.
-USER_LAYER="$DSH_HOME/cordis.patch.yml"
+# Merge one patch layer into a target file exactly once.
+#
+# `dsh web` does not accept --patch (only the top-level command does), so the
+# layers have to live in the files the loader already reads. Those same files are
+# where the plugin manager writes when the user installs something from the web
+# UI, which is why this appends instead of replacing: overwriting them on boot
+# silently deleted every plugin the user had added.
+seed_layer() {
+    target="$1"
+    source="$2"
+    # The first line is a stable id that does not change when the layer body does,
+    # so an updated layer still merges exactly once.
+    marker=$(sed -n "1p" "$source")
+    if [ ! -f "$target" ]; then
+        install -m 0644 "$source" "$target"
+        echo "[dsh-serve] seeded $target"
+        return 0
+    fi
+    if [ -n "$marker" ] && grep -Fq "$marker" "$target"; then
+        return 0
+    fi
+    printf "\n" >> "$target"
+    cat "$source" >> "$target"
+    echo "[dsh-serve] appended the image layer to $target"
+}
+
+# The web profile always gets the sandbox/permission preset. Without it every
+# tool call fails with SANDBOX_UNAVAILABLE, because the guest kernel has neither
+# Landlock nor bubblewrap.
+PROFILE_LAYER="$DSH_HOME/profiles/web/cordis.patch.yml"
+mkdir -p "$DSH_HOME/profiles/web"
+seed_layer "$PROFILE_LAYER" "$IMAGE_LAYER"
+
 if [ "${DSH_LITE:-0}" = "1" ]; then
     echo "[dsh-serve] profile=lite"
-elif [ ! -f "$USER_LAYER" ]; then
-    install -m 0644 /usr/local/share/dsh/home.patch.yml "$USER_LAYER"
-    echo "[dsh-serve] profile=full (seeded $USER_LAYER)"
 else
-    echo "[dsh-serve] profile=full (keeping the existing $USER_LAYER)"
-fi
-
-# The web profile now takes its sandbox/permission preset from the image layer, so
-# nothing is copied into it. Warn when it is missing: a profile without that layer
-# fails every tool call with SANDBOX_UNAVAILABLE.
-if [ ! -d "$DSH_HOME/profiles/web" ]; then
-    echo "[dsh-serve] warning: $DSH_HOME/profiles/web is missing; dsh will scaffold it" >&2
+    seed_layer "$DSH_HOME/cordis.patch.yml" "$HOME_LAYER"
+    echo "[dsh-serve] profile=full"
 fi
 
 echo "[dsh-serve] starting on port $PORT"
@@ -65,5 +84,4 @@ cd "$DSH_WORKSPACE" || { echo "[dsh-serve] cannot enter $DSH_WORKSPACE" >&2; exi
 # node-addon-require-builtin shim has no musl build, so use the flag instead.
 exec node --expose-internals \
     /usr/local/lib/node_modules/@deepseek-ai/dsh/lib/bin.js \
-    web --host 127.0.0.1 --port "$PORT" --no-open \
-    --patch "$IMAGE_LAYER" "$@"
+    web --host 127.0.0.1 --port "$PORT" --no-open "$@"

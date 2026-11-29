@@ -1,4 +1,5 @@
-# Image layer, applied on every launch with --patch (after the profile layer and
+# dsh-ios-image-layer v1
+# Image layer, merged into the web profile on every launch (after the profile layer and
 # after the user layer, so it cannot be dropped by accident).
 #
 # Everything here is what makes the app work at all: the OS sandbox inside the
