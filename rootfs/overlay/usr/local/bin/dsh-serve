@@ -26,6 +26,7 @@ install -m 0644 /usr/local/share/dsh/home.patch.yml "$DSH_HOME/cordis.patch.yml"
 # bundled dsh-web-frontend files never reached the page. Language pinning and the
 # mount probe now live in the app as a WKUserScript (app/DSHPhoneProbe.js).
 echo "[dsh-serve] starting on port $PORT"
+echo "[dsh-serve] node $(node --version 2>&1) / dsh $(ls -d /usr/local/lib/node_modules/@deepseek-ai/dsh 2>/dev/null | wc -l)"
 
 cd "$DSH_WORKSPACE"
 

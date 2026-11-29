@@ -92,7 +92,6 @@ cp -R "$ROOT/rootfs/overlay/." payload/
 find payload/usr/local/lib/node_modules -name '*.map' -delete 2>/dev/null || true
 find payload/usr/local/lib/node_modules -name '*.d.ts' -delete 2>/dev/null || true
 find payload/usr/local/lib/node_modules -name '*.d.mts' -delete 2>/dev/null || true
-find payload/usr/local/lib/node_modules -type d \( -name test -o -name tests -o -name __tests__ -o -name docs -o -name examples -o -name .github \) -prune -exec rm -rf {} + 2>/dev/null || true
 find payload -name '._*' -delete
 # BSD tar otherwise serialises extended attributes as AppleDouble `._*` files
 # when this payload is unpacked by the Linux guest.
