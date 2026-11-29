@@ -23,7 +23,7 @@ if [ $? -ne 0 ]; then echo "import FAILED"; tail -20 "$WORK/import.log"; exit 1;
 echo "   import took $(( $(date +%s) - t0 ))s"
 
 echo "== launch dsh-serve on $PORT"
-( "$ISH_BUILD/ish" -f "$WORK/fakefs" /bin/sh -c "DSH_PORT=$PORT dsh-serve" 2>&1 \
+( "$ISH_BUILD/ish" -f "$WORK/fakefs" /bin/sh -c "DSH_PORT=$PORT DSH_DEBUG_DUMP=1 dsh-serve" 2>&1 \
     | sed '/expose_wasm/d' > "$WORK/serve.log" ) &
 SERVE=$!
 cleanup() {
@@ -53,8 +53,9 @@ if [ "$ready" -eq 0 ]; then
     echo "NOT READY within ${LIMIT}s" >&2
 fi
 
-echo "== serve.log (last 50 lines)"
-tail -50 "$WORK/serve.log" 2>/dev/null
+echo "== serve.log (last 200 lines)"
+tail -200 "$WORK/serve.log" 2>/dev/null
+echo "== serve.log line count: $(wc -l < "$WORK/serve.log" 2>/dev/null || echo 0)"
 echo "== curl /api-free index"
 curl -s -o /dev/null -w 'http=%{http_code} bytes=%{size_download}\n' "http://127.0.0.1:$PORT/" || true
 # Fail the step when the server never came up. Exiting 0 here made this the one

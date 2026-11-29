@@ -1,11 +1,11 @@
-# dsh-ios-image-layer v1
-# Image layer, merged into the web profile on every launch (after the profile layer and
-# after the user layer, so it cannot be dropped by accident).
+# dsh-ios-image-layer v2
+# Merged into the web profile on every launch, after dsh-base and dsh-web-app.
 #
-# Everything here is what makes the app work at all: the OS sandbox inside the
-# guest, and the bridge that exposes iOS capabilities as dsh tools. Anything the
-# user may legitimately want to turn off lives in home.patch.yml instead, which
-# is seeded once into $DSH_HOME/cordis.patch.yml and then left alone.
+# Only `- id:` overrides live here. An `- insert:` at this layer mounts a plugin
+# at profile-composition time, before the services it injects exist, and it then
+# stays pending forever — that is what held the guest at four log lines with no
+# listener. Plugins are inserted from home.patch.yml instead, which is applied
+# after the bundles are in place.
 #
 # The whole Linux guest already runs inside the iOS app sandbox, and the guest
 # kernel has neither Landlock nor bubblewrap, so dsh per-command sandboxing would
@@ -25,6 +25,3 @@
       danger-full-access:
         sandbox: danger-full-access
         approval: never
-- insert:
-    - id: host-bridge
-      name: /usr/local/lib/dsh-plugins/dsh-host-bridge/index.js

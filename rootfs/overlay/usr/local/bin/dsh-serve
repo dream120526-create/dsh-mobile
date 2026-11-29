@@ -70,6 +70,16 @@ echo "[dsh-serve] node $(node --version 2>&1)"
 
 cd "$DSH_WORKSPACE" || { echo "[dsh-serve] cannot enter $DSH_WORKSPACE" >&2; exit 1; }
 
+# Optional: print the composed plugin tree before booting. A boot that stalls
+# without an error leaves nothing behind to read, so the smoke test turns this on
+# to show whether the patch layers actually reached the profile.
+if [ "${DSH_DEBUG_DUMP:-0}" = "1" ]; then
+    echo "[dsh-serve] composed configuration:"
+    node --expose-internals /usr/local/lib/node_modules/@deepseek-ai/dsh/lib/bin.js \
+        --profile web --dump-config 2>&1 | head -160 || echo "[dsh-serve] dump-config failed"
+    echo "[dsh-serve] end of configuration"
+fi
+
 # --expose-internals: cordis-plugin-hmr needs Node internals; the prebuilt
 # node-addon-require-builtin shim has no musl build, so use the flag instead.
 exec node --expose-internals \

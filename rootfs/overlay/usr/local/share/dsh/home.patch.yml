@@ -1,18 +1,21 @@
-# dsh-ios-home-layer v2
-# Harness-home layer, seeded into $DSH_HOME/cordis.patch.yml on every launch.
+# dsh-ios-home-layer v3
+# Harness-home layer, applied to every profile after the bundles are mounted.
 #
-# dsh-codex-excellent-slider is the Codex-style reasoning slider.
-# dsh-purge is pre-baked during the image build (its --apply rewrites harness
+# - host-bridge exposes the DSH app iOS capabilities as dsh tools. It is inserted
+#   here and not in the image layer: an insert applied at profile-composition time
+#   mounts before its injected services exist and never becomes ready.
+# - dsh-codex-excellent-slider is the Codex-style reasoning slider.
+# - dsh-purge is pre-baked during the image build (its --apply rewrites harness
 #   files once, inside the emulator); autoApplyOnStart stays off so a boot only
 #   verifies the stamp instead of redoing the rewrite on every launch.
 #
 # dsh-memory is vendored at /root/node_modules/dsh-plugin-memory but NOT mounted:
-#   it declares inject = [systemPrompt, skills, agents], and with that service
-#   missing the entry never becomes ready, so the web server never prints its
-#   URL (the guest boot smoke hit 600 s with four log lines and no listener).
-#   Long-term memory is served by the memory skill + $DSH_HOME/memory instead;
-#   re-enable the entry once the agents service is present in this profile.
+#   it declares inject = [systemPrompt, skills, agents], and this profile has no
+#   `agents` entry, so the mount would stay pending. Long-term memory comes from
+#   workspace/AGENTS.md plus the memory skill in ~/.dsh/skills/memory.
 - insert:
+    - id: host-bridge
+      name: /usr/local/lib/dsh-plugins/dsh-host-bridge/index.js
     - id: dsh-codex-excellent-slider
       name: dsh-codex-excellent-slider
     - id: dsh-purge
