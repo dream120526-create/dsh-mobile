@@ -18,8 +18,12 @@ OUT="${OUT:-$ROOT/build/root.tar.gz}"
 ALPINE_VER=3.21
 ALPINE_TARBALL="alpine-minirootfs-${ALPINE_VER}.0-aarch64.tar.gz"
 ALPINE_URL="https://dl-cdn.alpinelinux.org/alpine/v${ALPINE_VER}/releases/aarch64/${ALPINE_TARBALL}"
-# Pinned dsh release; bump together with package-lock.json under rootfs/staging.
-DSH_VERSION="${DSH_VERSION:-0.1.0-rc.7}"
+# Follow rootfs/staging/package.json. A hardcoded default here silently
+# downgraded the whole image to an old dsh whenever npm ci hiccupped.
+command -v node >/dev/null || die "node is required to read the pinned version"
+DSH_VERSION="${DSH_VERSION:-$(node -p "require(process.argv[1]).dependencies['@deepseek-ai/dsh']" "$ROOT/rootfs/staging/package.json")}"
+[ -n "$DSH_VERSION" ] || die "rootfs/staging/package.json has no @deepseek-ai/dsh pin"
+log "Pinned dsh: $DSH_VERSION"
 
 log() { printf '\033[1;34m==> %s\033[0m\n' "$*"; }
 die() { printf '\033[1;31mERROR: %s\033[0m\n' "$*" >&2; exit 1; }
@@ -43,7 +47,12 @@ mkdir -p "$WORK" "$(dirname "$OUT")"
 cd "$WORK"
 
 log "Alpine minirootfs"
-[ -f "$ALPINE_TARBALL" ] || curl -fsSL -o "$ALPINE_TARBALL" "$ALPINE_URL"
+if [ ! -f "$ALPINE_TARBALL" ]; then
+    curl -fsSL -o "$ALPINE_TARBALL.part" "$ALPINE_URL" || die "cannot download $ALPINE_URL"
+    mv "$ALPINE_TARBALL.part" "$ALPINE_TARBALL"
+fi
+# A truncated tarball from an interrupted run would otherwise be reused forever.
+tar tzf "$ALPINE_TARBALL" >/dev/null 2>&1 || { rm -f "$ALPINE_TARBALL"; die "$ALPINE_TARBALL is corrupt; deleted, run again"; }
 
 log "Create fakefs"
 rm -rf fakefs
@@ -53,9 +62,11 @@ log "Stage dsh node_modules on the host (linux/arm64/musl)"
 rm -rf stage && mkdir stage
 cp "$ROOT/rootfs/staging/package.json" stage/
 [ -f "$ROOT/rootfs/staging/package-lock.json" ] && cp "$ROOT/rootfs/staging/package-lock.json" stage/
-( cd stage && npm ci --os=linux --cpu=arm64 --libc=musl --ignore-scripts --no-audit --no-fund 2>&1 | tail -3 \
-  || npm install "@deepseek-ai/dsh@${DSH_VERSION}" --os=linux --cpu=arm64 --libc=musl --ignore-scripts --no-audit --no-fund )
-cp stage/package-lock.json "$ROOT/rootfs/staging/package-lock.json"
+if ! ( cd stage && npm ci --os=linux --cpu=arm64 --libc=musl --ignore-scripts --no-audit --no-fund 2>&1 | tail -20 ); then
+    die "npm ci failed for rootfs/staging: fix package-lock.json rather than falling back to an older dsh"
+fi
+staged_dsh=$( cd stage && node -p "require('@deepseek-ai/dsh/package.json').version" )
+[ "$staged_dsh" = "$DSH_VERSION" ] || die "staged dsh $staged_dsh does not match the pinned $DSH_VERSION"
 
 log "Guest phase 1: packages"
 ish <<'EOF'
@@ -63,7 +74,7 @@ set -e
 echo "nameserver 8.8.8.8" > /etc/resolv.conf
 echo "nameserver 1.1.1.1" >> /etc/resolv.conf
 apk update >/dev/null
-apk add --no-progress nodejs npm nodejs-dev python3 make g++ bash git curl openssh-client ca-certificates 2>&1 | tail -1
+apk add --no-progress nodejs npm nodejs-dev python3 make g++ bash git curl openssh-client ca-certificates >/dev/null
 node -v; npm -v
 EOF
 
@@ -111,7 +122,8 @@ test -f build/Release/pty.node
 # Pre-create the web profile so first launch on device does no scaffolding,
 # then drop in our patch layer.
 node --expose-internals /usr/local/lib/node_modules/@deepseek-ai/dsh/lib/bin.js --profile web --dump-config >/dev/null
-install -m 0644 /usr/local/share/dsh/cordis.patch.yml /root/.dsh/profiles/web/cordis.patch.yml
+test -f /usr/local/share/dsh/image.patch.yml || { echo "missing image.patch.yml" >&2; exit 1; }
+test -f /usr/local/lib/node_modules/dsh-plugin-memory/lib/index.js || { echo "dsh-plugin-memory missing" >&2; exit 1; }
 # Home-level layer: applies to every profile (see rootfs/overlay/.../home.patch.yml).
 install -m 0644 /usr/local/share/dsh/home.patch.yml /root/.dsh/cordis.patch.yml
 mkdir -p /root/workspace
@@ -120,9 +132,16 @@ mkdir -p /root/workspace
 # its prompt; doing that at boot cost minutes under the emulator, so run it once
 # here and let the plugin only verify the stamp afterwards.
 export HOME=/root
-if [ -d /root/node_modules/dsh-purge ]; then
-    node /root/node_modules/dsh-purge/bin/dsh-purge.js --apply 2>&1 | tail -8 || echo "purge apply skipped"
+if [ ! -d /root/node_modules/dsh-purge ]; then
+    echo "dsh-purge is missing from the image" >&2
+    exit 1
 fi
+if ! node /root/node_modules/dsh-purge/bin/dsh-purge.js --apply > /tmp/purge.log 2>&1; then
+    tail -40 /tmp/purge.log
+    echo "dsh-purge --apply failed; refusing to ship an image whose prompt was never cleaned" >&2
+    exit 1
+fi
+tail -8 /tmp/purge.log
 apk del --no-progress nodejs-dev python3 make g++ >/dev/null 2>&1 || true
 apk add --no-progress libstdc++ libgcc >/dev/null
 rm -rf /root/.npm /root/.cache /var/cache/apk/* /tmp/* /usr/local/lib/node_modules/node-pty/build/Release/obj.target

@@ -105,18 +105,34 @@
 }
 
 + (void)checkURL:(NSURL *)url timeout:(NSTimeInterval)timeout completion:(void (^)(BOOL))completion {
+    [self checkURL:url timeout:timeout statusCompletion:^(BOOL alive, NSInteger statusCode) {
+        if (completion)
+            completion(alive);
+    }];
+}
+
+/// Same one-shot check, also reporting the status code: a server that answers 401
+/// is listening but refused this token, which is a different problem from a
+/// server that has not started yet.
++ (void)checkURL:(NSURL *)url
+         timeout:(NSTimeInterval)timeout
+  statusCompletion:(void (^)(BOOL, NSInteger))completion {
+    if (url == nil) {
+        dispatch_async(dispatch_get_main_queue(), ^{ if (completion) completion(NO, 0); });
+        return;
+    }
     NSURLSessionConfiguration *config = NSURLSessionConfiguration.ephemeralSessionConfiguration;
     config.timeoutIntervalForRequest = timeout;
     config.timeoutIntervalForResource = timeout;
     config.requestCachePolicy = NSURLRequestReloadIgnoringLocalAndRemoteCacheData;
+    config.waitsForConnectivity = NO;
     NSURLSession *session = [NSURLSession sessionWithConfiguration:config];
     NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:url];
     req.HTTPMethod = @"HEAD";
     [[session dataTaskWithRequest:req completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
-        BOOL ok = NO;
-        if ([response isKindOfClass:NSHTTPURLResponse.class])
-            ok = ((NSHTTPURLResponse *) response).statusCode < 500;
-        dispatch_async(dispatch_get_main_queue(), ^{ completion(ok); });
+        NSInteger status = [response isKindOfClass:NSHTTPURLResponse.class] ? ((NSHTTPURLResponse *) response).statusCode : 0;
+        BOOL alive = status > 0 && status < 500;
+        dispatch_async(dispatch_get_main_queue(), ^{ if (completion) completion(alive, status); });
         [session finishTasksAndInvalidate];
     }] resume];
 }

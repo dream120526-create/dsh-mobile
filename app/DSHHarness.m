@@ -86,21 +86,22 @@ NSString *DSHHarnessStateName(DSHHarnessState state) {
     return self.state == DSHHarnessStateStarting ? self.lastLaunchAt : nil;
 }
 
+- (BOOL)isCloudMode {
+    return DSHCloudEnvironment.cloudModeEnabled;
+}
+
+/// http://127.0.0.1:<port>/?token=… for the guest, or the published cloud URL.
+/// The cloud branch runs before the port check on purpose: port stays 0 there
+/// because nothing launches locally, and the old ordering returned nil for every
+/// cloud session — which the UI could only show as a page that never loaded.
 - (NSURL *)baseURL {
+    if (self.isCloudMode)
+        return [DSHCloudEnvironment URLForBase:DSHCloudEnvironment.shared.baseURLString
+                                         token:DSHCloudEnvironment.shared.token];
     if (self.port == 0)
         return nil;
-    if ([DSHCloudEnvironment.shared.baseURLString length] > 0
-        && [NSUserDefaults.standardUserDefaults boolForKey:@"dsh.environment.cloud"]) {
-        NSString *remote = DSHCloudEnvironment.shared.baseURLString;
-        NSString *token = DSHCloudEnvironment.shared.token;
-        if (token.length > 0)
-            remote = [remote stringByAppendingFormat:@"?token=%@", token];
-        return [NSURL URLWithString:remote];
-    }
-    NSString *text = [NSString stringWithFormat:@"http://127.0.0.1:%u/", self.port];
-    if (self.launchToken.length > 0)
-        text = [text stringByAppendingFormat:@"?token=%@", self.launchToken];
-    return [NSURL URLWithString:text];
+    return [DSHCloudEnvironment URLForBase:[NSString stringWithFormat:@"http://127.0.0.1:%u/", self.port]
+                                     token:self.launchToken];
 }
 
 - (void)setState:(DSHHarnessState)state {
@@ -135,7 +136,7 @@ NSString *DSHHarnessStateName(DSHHarnessState state) {
     if (self.state == DSHHarnessStateStarting || self.state == DSHHarnessStateReady)
         return;
     // Cloud environment: nothing runs on this device, the web view talks to the box.
-    if ([NSUserDefaults.standardUserDefaults boolForKey:@"dsh.environment.cloud"]) {
+    if (self.isCloudMode) {
         [self.log append:@"[cloud] environment = cloud (no local guest)"];
         self.state = DSHHarnessStateReady;
         return;
@@ -171,14 +172,43 @@ NSString *DSHHarnessStateName(DSHHarnessState state) {
     self.consecutiveCrashes = 0;
     [self clearPersistentFailures];
     self.restartCount++;
-    // Give the old process a moment to release the port.
+    if (self.isCloudMode) {
+        // In the cloud "restart" means "wake the box again"; it must never reach
+        // launch, which would spin up a guest the user never asked for.
+        self.state = DSHHarnessStateStarting;
+        __weak typeof(self) weakSelf = self;
+        [DSHCloudEnvironment.shared wakeWithCompletion:^(BOOL ok, NSString *detail) {
+            if (weakSelf == nil || weakSelf.userStopped)
+                return;
+            if (ok) {
+                weakSelf.state = DSHHarnessStateReady;
+                return;
+            }
+            weakSelf.lastError = detail ?: @"云端机器没起来";
+            [weakSelf.log append:[@"[cloud] " stringByAppendingString:weakSelf.lastError]];
+            weakSelf.state = DSHHarnessStateFailed;
+        }];
+        return;
+    }
+    // Capture the generation so a double tap inside the 0.5 s window cannot queue
+    // two launches: the first guest pid would be overwritten and its port stays held.
+    NSUInteger generation = self.launchGeneration;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t) (0.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-        if (!self.userStopped)
-            [self launch];
+        if (self.userStopped || generation != self.launchGeneration)
+            return;
+        [self launch];
     });
 }
 
 - (void)launch {
+    if (self.isCloudMode) {
+        // Every retry path funnels through launch, so the guard belongs here and
+        // not only in start: otherwise one network blip quietly starts a whole
+        // guest, and its pid is never tracked because restart already stopped.
+        [self.log append:@"[cloud] launch skipped: the cloud environment owns the server"];
+        self.state = DSHHarnessStateReady;
+        return;
+    }
     self.launchGeneration++;
     NSUInteger generation = self.launchGeneration;
 
@@ -341,17 +371,27 @@ NSString *DSHHarnessStateName(DSHHarnessState state) {
     NSUInteger generation = self.launchGeneration;
     NSURL *url = self.baseURL;
     __weak typeof(self) weakSelf = self;
-    [DSHReadinessProbe checkURL:url timeout:5 completion:^(BOOL alive) {
+    [DSHReadinessProbe checkURL:url timeout:5 statusCompletion:^(BOOL alive, NSInteger status) {
         typeof(self) self = weakSelf;
         if (self == nil)
             return;
+        // 401 means the server is up and refused this browser session. Treating it
+        // as healthy is why a stale token used to sit on screen forever.
+        if (status == 401 || status == 403)
+            [self.log append:@"[web] the server refused this session; the launch token is stale"];
         self.healthCheckInFlight = NO;
         NSArray<void (^)(BOOL)> *completions = [self.healthCheckCompletions copy];
         [self.healthCheckCompletions removeAllObjects];
         BOOL stillCurrent = generation == self.launchGeneration && self.state == DSHHarnessStateReady;
         if (!alive && stillCurrent) {
-            [self.log append:@"[dsh-ios] health check failed; restarting server"];
-            [self restart];
+            if (self.isCloudMode) {
+                // A sleeping box is expected once the app has been away; restarting
+                // here would start a local guest instead of waking the remote one.
+                [self.log append:@"[cloud] health check failed; the box is probably asleep"];
+            } else {
+                [self.log append:@"[dsh-ios] health check failed; restarting server"];
+                [self restart];
+            }
         }
         for (void (^callback)(BOOL) in completions)
             callback(alive && stillCurrent);

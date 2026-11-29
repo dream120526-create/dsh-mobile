@@ -36,6 +36,12 @@ static NSString *const kDSHUserAgentSuffix = @" DSH-iOS/1.0";
 @property (nonatomic) BOOL pageLoaded;
 @property (nonatomic) NSUInteger pageLoadGeneration;
 @property (nonatomic) NSMutableDictionary<NSValue *, NSURL *> *downloadDestinations;
+/// Cleared at launch so the environment question is asked once per cold start,
+/// not every time the app returns from the background.
+@property (nonatomic) BOOL environmentChosen;
+@property (nonatomic) BOOL cloudWakeInFlight;
+/// Guards the automatic retry after a 401 so a broken token cannot loop forever.
+@property (nonatomic) NSUInteger unauthorizedReloads;
 @end
 
 @implementation DSHRootViewController
@@ -64,8 +70,15 @@ static NSString *const kDSHUserAgentSuffix = @" DSH-iOS/1.0";
     [self applyHarnessState];
 }
 
+- (void)viewDidAppear:(BOOL)animated {
+    [super viewDidAppear:animated];
+    if (!self.environmentChosen)
+        [self askForEnvironment];
+}
+
 - (void)dealloc {
     [NSNotificationCenter.defaultCenter removeObserver:self];
+    [self.webView.configuration.userContentController removeScriptMessageHandlerForName:@"dshDiag"];
 }
 
 #pragma mark - Building the view
@@ -211,8 +224,7 @@ static NSString *const kDSHUserAgentSuffix = @" DSH-iOS/1.0";
         NSURL *url = DSHHarness.shared.baseURL;
         if (url) [UIApplication.sharedApplication openURL:url options:@{} completionHandler:nil];
     }];
-    BOOL cloudOn = [NSUserDefaults.standardUserDefaults boolForKey:@"dsh.environment.cloud"];
-    UIAction *environment = [UIAction actionWithTitle:(cloudOn ? @"环境：云端（点此切本机）" : @"环境：本机（点此切云端）")
+    UIAction *environment = [UIAction actionWithTitle:@"切换运行环境…"
                                            image:[UIImage systemImageNamed:@"cloud"]
                                       identifier:@"dsh.environment"
                                          handler:^(UIAction *a) { [weakSelf toggleEnvironment]; }];
@@ -282,7 +294,12 @@ static NSString *const kDSHUserAgentSuffix = @" DSH-iOS/1.0";
                                                                                         forURL:url];
             if (fromHeaders) [cookies addObjectsFromArray:fromHeaders];
         }
-        [cookies addObjectsFromArray:NSHTTPCookieStorage.sharedHTTPCookieStorage.cookies];
+        // Only this URL's dsh session cookie. Copying the whole shared jar pushed
+        // unrelated sites' cookies into the web view store.
+        for (NSHTTPCookie *cookie in [NSHTTPCookieStorage.sharedHTTPCookieStorage cookiesForURL:url] ?: @[]) {
+            if ([cookie.name hasPrefix:@"dsh-auth-"])
+                [cookies addObject:cookie];
+        }
         WKHTTPCookieStore *store = WKWebsiteDataStore.defaultDataStore.httpCookieStore;
         dispatch_group_t group = dispatch_group_create();
         for (NSHTTPCookie *cookie in cookies) {
@@ -297,31 +314,80 @@ static NSString *const kDSHUserAgentSuffix = @" DSH-iOS/1.0";
     [task resume];
 }
 
-// Switching environments tears the current transport down and rebuilds it; the
-// cloud side additionally wakes the box before the web view is pointed at it.
+// The environment is a choice, not a toggle: the menu and the first launch both
+// route here so exactly one place decides what runs.
 - (void)toggleEnvironment {
-    NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
-    BOOL next = ![d boolForKey:@"dsh.environment.cloud"];
-    [d setBool:next forKey:@"dsh.environment.cloud"];
-    [DSHHarness.shared.log append:[NSString stringWithFormat:@"[env] switched to %@", next ? @"cloud" : @"local"]];
+    [self askForEnvironment];
+}
+
+- (void)askForEnvironment {
+    self.environmentChosen = YES;
+    BOOL configured = DSHCloudEnvironment.shared.configured;
+    NSString *message = configured
+        ? @"本机：Linux 跑在这台手机上，功能全，启动慢、会发热。\n云端：连一台云主机，手机不发热，退出 App 后云机器会自动睡。"
+        : @"本机：Linux 跑在这台手机上，功能全，启动慢、会发热。\n云端：还没配置，选它可以直接填。";
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"这次在哪里跑？"
+                                                                  message:message
+                                                           preferredStyle:UIAlertControllerStyleAlert];
+    __weak typeof(self) weakSelf = self;
+    [alert addAction:[UIAlertAction actionWithTitle:@"本机" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+        [weakSelf chooseLocalEnvironment];
+    }]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"云端" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+        [weakSelf chooseCloudEnvironment];
+    }]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"云端设置…" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+        [weakSelf presentCloudSetup];
+    }]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
+- (void)chooseLocalEnvironment {
+    [NSUserDefaults.standardUserDefaults setBool:NO forKey:DSHCloudModeDefaultsKey];
+    // Leaving the cloud has to abandon anything the cloud session left in flight.
+    [DSHCloudEnvironment.shared cancelOperations];
+    [DSHHarness.shared.log append:@"[env] local"];
     self.pageLoaded = NO;
-    if (next) {
-        if (!DSHCloudEnvironment.shared.configured) {
-            [self presentCloudSetup];
-            return;
-        }
-        [self.overlay showStarting:@"正在唤醒云端机器…"];
-        __weak typeof(self) weakSelf = self;
-        [DSHCloudEnvironment.shared wakeWithCompletion:^(BOOL ok, NSString *detail) {
-            if (!ok) {
-                [weakSelf.overlay showFailure:detail ?: @"云端机器没起来"];
-                return;
-            }
-            [weakSelf primeCookiesThenLoad];
-        }];
+    self.loadedPort = 0;
+    [self.overlay showStarting:@"正在启动本机 Linux…"];
+    [DSHBootCoordinator.shared start];
+    [DSHHarness.shared start];
+}
+
+- (void)chooseCloudEnvironment {
+    if (!DSHCloudEnvironment.shared.configured) {
+        // Present the sheet without flipping the mode, so cancelling it leaves
+        // the app on whatever it was already doing instead of a blank page.
+        [self presentCloudSetup];
         return;
     }
-    [DSHHarness.shared restart];
+    [NSUserDefaults.standardUserDefaults setBool:YES forKey:DSHCloudModeDefaultsKey];
+    [DSHHarness.shared.log append:@"[env] cloud"];
+    self.pageLoaded = NO;
+    self.loadedPort = 0;
+    [DSHHarness.shared start];
+    [self wakeCloud];
+}
+
+- (void)wakeCloud {
+    if (self.cloudWakeInFlight)
+        return;
+    self.cloudWakeInFlight = YES;
+    [self.overlay showStarting:@"正在唤醒云端机器…"];
+    __weak typeof(self) weakSelf = self;
+    [DSHCloudEnvironment.shared wakeWithProgress:^(NSString *stage) {
+        [weakSelf.overlay showStarting:stage];
+    } completion:^(BOOL ok, NSString *detail) {
+        typeof(weakSelf) strongSelf = weakSelf;
+        if (strongSelf == nil)
+            return;
+        strongSelf.cloudWakeInFlight = NO;
+        if (!ok) {
+            [strongSelf.overlay showFailure:detail ?: @"云端机器没起来"];
+            return;
+        }
+        [strongSelf primeCookiesThenLoad];
+    }];
 }
 
 - (void)presentCloudSetup {
@@ -333,7 +399,7 @@ static NSString *const kDSHUserAgentSuffix = @" DSH-iOS/1.0";
     NSArray<NSString *> *current = @[DSHCloudEnvironment.shared.baseURLString ?: @"",
                                      DSHCloudEnvironment.shared.token ?: @"",
                                      DSHCloudEnvironment.shared.machineId ?: @"",
-                                     [NSUserDefaults.standardUserDefaults stringForKey:@"dsh.cloud.apiKey"] ?: @""];
+                                     DSHCloudEnvironment.shared.apiKey ?: @""];
     for (NSUInteger i = 0; i < keys.count; i++) {
         [alert addTextFieldWithConfigurationHandler:^(UITextField *field) {
             field.placeholder = hints[i];
@@ -349,7 +415,25 @@ static NSString *const kDSHUserAgentSuffix = @" DSH-iOS/1.0";
                                         machineId:alert.textFields[2].text
                                            apiKey:alert.textFields[3].text];
         [DSHHarness.shared.log append:@"[env] cloud settings saved"];
-        (void) weakSelf;
+        // Validate before promising anything: a bad URL or a stray space in the
+        // machine id used to surface as a crash or a blank page.
+        BOOL usable = DSHCloudEnvironment.shared.configured;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t) (0.35 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            typeof(self) strongSelf = weakSelf;
+            if (strongSelf == nil)
+                return;
+            if (usable) {
+                [strongSelf askForEnvironment];
+                return;
+            }
+            UIAlertController *problem = [UIAlertController alertControllerWithTitle:@"云端设置还不能用"
+                                                                            message:@"地址要以 https:// 开头且能解析；机器 ID 只能包含字母、数字、-、_、.；token 和 API key 都要填。"
+                                                                     preferredStyle:UIAlertControllerStyleAlert];
+            [problem addAction:[UIAlertAction actionWithTitle:@"重填" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+                [strongSelf presentCloudSetup];
+            }]];
+            [strongSelf presentViewController:problem animated:YES completion:nil];
+        });
     }]];
     [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
     [self presentViewController:alert animated:YES completion:nil];
@@ -380,7 +464,10 @@ static NSString *const kDSHUserAgentSuffix = @" DSH-iOS/1.0";
     }
     self.statusDot.backgroundColor = dotColor;
     self.statusDot.accessibilityValue = DSHHarnessStateName(h.state);
-    self.titleLabel.text = h.port ? [NSString stringWithFormat:@"DSH · :%u", h.port] : @"DSH";
+    NSString *environment = DSHCloudEnvironment.cloudModeEnabled ? @"云端" : @"本机";
+    self.titleLabel.text = h.port
+        ? [NSString stringWithFormat:@"DSH · %@ · :%u", environment, h.port]
+        : [NSString stringWithFormat:@"DSH · %@", environment];
 
     // Before the guest is up, the boot coordinator owns the overlay.
     DSHBootCoordinator *boot = DSHBootCoordinator.shared;
@@ -439,14 +526,21 @@ static NSString *const kDSHUserAgentSuffix = @" DSH-iOS/1.0";
 }
 
 - (void)sceneDidBecomeActive {
+    if (DSHHarness.shared.state != DSHHarnessStateReady || !self.pageLoaded)
+        return;
+    if (DSHCloudEnvironment.cloudModeEnabled) {
+        // The box was put to sleep when the app left the screen, so coming back
+        // needs a wake before the page can talk to it again. A health check here
+        // could only ever report the sleeping box as dead.
+        [self wakeCloud];
+        return;
+    }
     // After a suspension the page's websocket may be gone; the client
     // reconnects on its own, but a dead server needs a restart + reload.
-    if (DSHHarness.shared.state == DSHHarnessStateReady && self.pageLoaded) {
-        __weak typeof(self) weakSelf = self;
-        [DSHHarness.shared verifyAliveWithCompletion:^(BOOL alive) {
-            if (!alive) weakSelf.pageLoaded = NO;
-        }];
-    }
+    __weak typeof(self) weakSelf = self;
+    [DSHHarness.shared verifyAliveWithCompletion:^(BOOL alive) {
+        if (!alive) weakSelf.pageLoaded = NO;
+    }];
 }
 
 #pragma mark - Actions
@@ -625,13 +719,16 @@ static const NSTimeInterval kActivityIndicatorVisible = 6;
 
 - (BOOL)isHarnessURL:(NSURL *)url {
     NSURL *base = DSHHarness.shared.baseURL;
-    if (base == nil)
+    if (base == nil || url == nil || url.host == nil)
         return NO;
     // In the cloud the harness lives behind a published HTTPS host, so compare the
-    // authority only — the port belongs to the proxy, not to us.
-    if ([NSUserDefaults.standardUserDefaults boolForKey:@"dsh.environment.cloud"])
-        return [url.host isEqualToString:base.host];
-    return [url.host isEqualToString:base.host] && [url.port isEqual:base.port ?: @80];
+    // authority only — the port belongs to the proxy, not to us. The scheme still
+    // has to match, or an http page on the same host would be treated as ours.
+    if (DSHCloudEnvironment.cloudModeEnabled)
+        return [url.host isEqualToString:base.host] && [url.scheme isEqualToString:base.scheme];
+    NSNumber *urlPort = url.port ?: @80;
+    NSNumber *basePort = base.port ?: @80;
+    return [url.host isEqualToString:base.host] && [urlPort isEqual:basePort];
 }
 
 - (void)webView:(WKWebView *)webView decidePolicyForNavigationAction:(WKNavigationAction *)action decisionHandler:(void (^)(WKNavigationActionPolicy))decisionHandler {
@@ -655,6 +752,16 @@ static const NSTimeInterval kActivityIndicatorVisible = 6;
         return;
     }
     if ([response.response isKindOfClass:NSHTTPURLResponse.class]) {
+        NSInteger status = ((NSHTTPURLResponse *) response.response).statusCode;
+        if (status == 401 || status == 403) {
+            // The server answered but refused this browser session: the launch
+            // token rotated, or the cloud token was replaced. Rendering its one
+            // English sentence as the whole app is what made this look like a
+            // crash to the user, so retry once and then say what happened.
+            decisionHandler(WKNavigationResponsePolicyCancel);
+            [self handleUnauthorized];
+            return;
+        }
         NSString *disposition = ((NSHTTPURLResponse *) response.response).allHeaderFields[@"Content-Disposition"];
         if ([disposition.lowercaseString hasPrefix:@"attachment"]) {
             decisionHandler(WKNavigationResponsePolicyDownload);
@@ -664,8 +771,25 @@ static const NSTimeInterval kActivityIndicatorVisible = 6;
     decisionHandler(WKNavigationResponsePolicyAllow);
 }
 
+- (void)handleUnauthorized {
+    [DSHHarness.shared.log append:@"[web] server returned 401; refreshing the browser session"];
+    if (self.unauthorizedReloads >= 2) {
+        [self.overlay showFailure:(DSHCloudEnvironment.cloudModeEnabled
+            ? @"云端拒绝了这次会话，token 可能不对。打开「云端设置」核对一下。"
+            : @"本机会话被拒，token 可能已过期。点「重启 Harness」重来一次。")];
+        return;
+    }
+    self.unauthorizedReloads++;
+    self.pageLoaded = NO;
+    __weak typeof(self) weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t) (0.6 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        [weakSelf primeCookiesThenLoad];
+    });
+}
+
 - (void)webView:(WKWebView *)webView didFinishNavigation:(WKNavigation *)navigation {
     self.pageLoaded = YES;
+    self.unauthorizedReloads = 0;
     [DSHHarness.shared.log append:[NSString stringWithFormat:@"[perf] web interface loaded (harness %.3fs)", DSHHarness.shared.lastStartupDuration]];
     [DSHStartupMetrics.shared mark:@"web_ready"];
     [self.overlay hide];

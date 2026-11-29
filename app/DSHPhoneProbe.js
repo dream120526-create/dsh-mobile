@@ -22,7 +22,9 @@
     send('JSREJECT ' + (r && r.message ? r.message : r));
   });
 
-  send('START ' + location.href);
+  // Never include location.search: the launch token lives there and this line
+  // ends up in the diagnostics file the share sheet can export.
+  send('START ' + location.origin + location.pathname);
 
   document.addEventListener('DOMContentLoaded', function () {
     setTimeout(function () {

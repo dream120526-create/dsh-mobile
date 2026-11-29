@@ -1,0 +1,29 @@
+# Image layer, applied on every launch with --patch (after the profile layer and
+# after the user layer, so it cannot be dropped by accident).
+#
+# Everything here is what makes the app work at all: the OS sandbox inside the
+# guest, and the bridge that exposes iOS capabilities as dsh tools. Anything the
+# user may legitimately want to turn off lives in home.patch.yml instead, which
+# is seeded once into $DSH_HOME/cordis.patch.yml and then left alone.
+#
+# The whole Linux guest already runs inside the iOS app sandbox, and the guest
+# kernel has neither Landlock nor bubblewrap, so dsh per-command sandboxing would
+# fail closed (SANDBOX_UNAVAILABLE). Tools therefore run unconfined inside the
+# guest; the user-facing choice is only whether risky calls ask for approval.
+- id: sandbox-policy
+  config:
+    mode: danger-full-access
+    workspaceRoot: !!js process.env.DSH_WORKSPACE ?? process.cwd()
+- id: permission
+  config:
+    defaultPreset: guest-ask
+    presets:
+      guest-ask:
+        sandbox: danger-full-access
+        approval: ask
+      danger-full-access:
+        sandbox: danger-full-access
+        approval: never
+- insert:
+    - id: host-bridge
+      name: /usr/local/lib/dsh-plugins/dsh-host-bridge/index.js

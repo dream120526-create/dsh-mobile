@@ -5,6 +5,7 @@
 
 #import "DSHBootCoordinator.h"
 #import "DSHHarness.h"
+#import "DSHCloudEnvironment.h"
 #import "DSHRootUpgrader.h"
 #import "DSHHostBridge.h"
 #import "DSHDeviceCapability.h"
@@ -70,6 +71,18 @@ NSNotificationName const DSHBootStateDidChangeNotification = @"DSHBootStateDidCh
 
 - (void)start {
     NSAssert(NSThread.isMainThread, @"start on main");
+    // The cloud environment owns the server: there is no image to import and no
+    // kernel to boot here. Doing that work anyway cost the user a full local
+    // start-up — a minute of CPU and the heat that comes with it — for a session
+    // that never touches the guest. This runs before the one-shot `started` gate
+    // so switching environments back and forth keeps working.
+    if (DSHCloudEnvironment.cloudModeEnabled) {
+        [DSHHarness.shared.log append:@"[cloud] boot coordinator skipped: cloud environment"];
+        [self setPhase:DSHBootPhaseReady message:@"正在连接云端…" progress:-1];
+        [DSHStartupMetrics.shared mark:@"cloud_ready"];
+        [DSHHarness.shared start];
+        return;
+    }
     if (self.started)
         return;
     self.started = YES;
@@ -99,16 +112,23 @@ NSNotificationName const DSHBootStateDidChangeNotification = @"DSHBootStateDidCh
         NSTimeInterval kernelBoot = -t0.timeIntervalSinceNow - imported;
         [DSHHarness.shared.log append:[NSString stringWithFormat:@"[perf] guest kernel boot %.3fs", kernelBoot]];
         [DSHStartupMetrics.shared mark:@"kernel_ready"];
-        self.bootError = err;
         [DSHHarness.shared.log append:[NSString stringWithFormat:@"[dsh-ios] guest boot %@ (image %.1fs, total %.1fs)",
                                        err == 0 ? @"ok" : [NSString stringWithFormat:@"failed: %d", err],
                                        imported, -t0.timeIntervalSinceNow]];
         if (err < 0) {
+            // started / bootError are read on the main thread, and leaving started
+            // set meant the retry button could never work — the only way out was
+            // force-quitting the app.
+            dispatch_async(dispatch_get_main_queue(), ^{
+                self.bootError = err;
+                self.started = NO;
+            });
             [self setPhase:DSHBootPhaseFailed
-                   message:[NSString stringWithFormat:@"The Linux guest failed to boot (error %d).", err]
+                   message:[NSString stringWithFormat:@"The Linux guest failed to boot (error %d). Tap Retry.", err]
                   progress:-1];
             return;
         }
+        dispatch_async(dispatch_get_main_queue(), ^{ self.bootError = err; });
 
         // 3. Migrate user data from a previous root, then let the harness run.
         dispatch_async(dispatch_get_main_queue(), ^{

@@ -1,8 +1,9 @@
 {
   "name": "dsh-ios-rootfs-staging",
   "private": true,
-  "description": "Pins the @deepseek-ai/dsh tree that build-rootfs.sh installs into the guest (linux/arm64/musl).",
+  "description": "Pins the packages build-rootfs.sh installs into the guest (linux/arm64/musl). The dsh tree is the runtime; the rest are the plugins the app ships so the phone has a working agent on first launch.",
   "dependencies": {
-    "@deepseek-ai/dsh": "0.2.2-rc.2"
+    "@deepseek-ai/dsh": "0.2.2-rc.2",
+    "dsh-plugin-memory": "0.17.5"
   }
 }

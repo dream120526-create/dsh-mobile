@@ -205,7 +205,13 @@ static const NSTimeInterval kSocketTimeout = 15;
     NSString *base = self.baseURLString;
     if (base == nil)
         return @{};
-    return @{ @"DSH_HOST_BRIDGE_URL": base, @"DSH_HOST_BRIDGE_TOKEN": self.token };
+    // The guest plugin defaults to a 20 s ceiling, but a confirmation sheet waits
+    // 45 s and the file/photo pickers 120-180 s. Without this the plugin reported
+    // "the app did not answer" while the app was still waiting, and the user's
+    // tap then performed the action the model had already given up on.
+    return @{ @"DSH_HOST_BRIDGE_URL": base,
+              @"DSH_HOST_BRIDGE_TOKEN": self.token,
+              @"DSH_HOST_BRIDGE_TIMEOUT_MS": @"200000" };
 }
 
 #pragma mark Serving
@@ -302,7 +308,9 @@ static const NSTimeInterval kSocketTimeout = 15;
     NSString *authorization = headers[@"authorization"] ?: @"";
     NSString *presented = [authorization hasPrefix:@"Bearer "] ? [authorization substringFromIndex:7] : @"";
     if (![self tokenMatches:presented]) {
-        [self log:method target:target outcome:@"unauthorized"];
+        // Log the path only: target still carries the query string, and a client
+        // that puts its token there would have written it into a persistent log.
+        [self log:method target:[target componentsSeparatedByString:@"?"].firstObject outcome:@"unauthorized"];
         return [DSHHostBridgeResponse errorWithStatus:401 code:@"unauthorized" message:@"missing or wrong bridge token" recoverable:NO];
     }
 
@@ -405,8 +413,18 @@ static const NSTimeInterval kSocketTimeout = 15;
 - (nullable NSString *)describeResponse:(DSHHostBridgeResponse *)response {
     if (response.status >= 400)
         return response.body[@"error"][@"message"];
+    // A read's values never belong in the activity log. Coordinates were the one
+    // that actually leaked: they are plain NSNumbers, so the generic branch below
+    // recorded a precise position into a file the share sheet exports.
+    NSSet<NSString *> *privateKeys = [NSSet setWithArray:@[
+        @"latitude", @"longitude", @"altitude", @"speed", @"course",
+        @"horizontalAccuracy", @"verticalAccuracy", @"timestamp",
+        @"heartRate", @"systolic", @"diastolic", @"value"
+    ]];
     NSMutableArray *parts = [NSMutableArray array];
     for (NSString *key in [response.body.allKeys sortedArrayUsingSelector:@selector(compare:)]) {
+        if ([privateKeys containsObject:key])
+            continue;
         id value = response.body[key];
         if ([value isKindOfClass:NSArray.class])
             [parts addObject:[NSString stringWithFormat:@"%lu %@", (unsigned long) [value count], key]];

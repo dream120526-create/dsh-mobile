@@ -9,6 +9,11 @@
 
 NSNotificationName const DSHLogBufferDidChangeNotification = @"DSHLogBufferDidChangeNotification";
 
+/// One launch log stops growing past this. A guest process that prints without
+/// pause could otherwise fill the disk, and NSFileHandle -writeData: raises when
+/// it cannot write, which used to take the whole app down from a log callback.
+static const unsigned long long kMaxPersistentLogBytes = 2 * 1024 * 1024;
+
 @interface DSHLogBuffer ()
 @property (nonatomic) NSMutableArray<NSString *> *storage;
 @property (nonatomic) NSUInteger head;   // index of the oldest line when full
@@ -16,6 +21,7 @@ NSNotificationName const DSHLogBufferDidChangeNotification = @"DSHLogBufferDidCh
 @property (nonatomic) NSURL *persistentDirectory;
 @property (nonatomic) NSURL *persistentFile;
 @property (nonatomic) NSFileHandle *persistentHandle;
+@property (nonatomic) unsigned long long persistentBytes;
 @property (nonatomic) NSDate *startedAt;
 @end
 
@@ -60,7 +66,9 @@ NSNotificationName const DSHLogBufferDidChangeNotification = @"DSHLogBufferDidCh
             info[@"CFBundleShortVersionString"] ?: @"?", info[(NSString *)kCFBundleVersionKey] ?: @"?",
             device.model ?: @"?", device.systemName ?: @"iOS", device.systemVersion ?: @"?",
             NSLocale.currentLocale.localeIdentifier ?: @"?"];
-        [_persistentHandle writeData:[header dataUsingEncoding:NSUTF8StringEncoding]];
+        NSData *headerData = [header dataUsingEncoding:NSUTF8StringEncoding];
+        [_persistentHandle writeData:headerData];
+        _persistentBytes = headerData.length;
         [self prunePersistentLogs];
     }
     return self;
@@ -68,6 +76,27 @@ NSNotificationName const DSHLogBufferDidChangeNotification = @"DSHLogBufferDidCh
 
 - (void)dealloc {
     [self.persistentHandle closeFile];
+}
+
+/// Never raises: a failed write drops disk persistence and keeps the in-memory
+/// ring, because this runs on a guest log callback with no recovery above it.
+- (void)writeDiagnosticRecord:(NSData *)data {
+    if (self.persistentHandle == nil)
+        return;
+    @try {
+        [self.persistentHandle writeData:data];
+        self.persistentBytes += data.length;
+    } @catch (NSException *exception) {
+        [self stopPersisting];
+    }
+}
+
+- (void)stopPersisting {
+    @try {
+        [self.persistentHandle closeFile];
+    } @catch (NSException *ignored) {
+    }
+    self.persistentHandle = nil;
 }
 
 - (void)prunePersistentLogs {
@@ -103,6 +132,23 @@ NSNotificationName const DSHLogBufferDidChangeNotification = @"DSHLogBufferDidCh
             search = NSMakeRange(MIN(NSMaxRange(hit) + 10, safe.length), safe.length - MIN(NSMaxRange(hit) + 10, safe.length));
         }
     }
+    // dsh prints its own URL as ".../?token=xxxx"; that is the way into the
+    // server, so it must not survive into a file the user can share.
+    NSRange tokenSearch = NSMakeRange(0, safe.length);
+    NSCharacterSet *stops = [NSCharacterSet characterSetWithCharactersInString:@" \t\n\"'&<>()[]{},;"];
+    while (tokenSearch.length > 0) {
+        NSRange hit = [safe rangeOfString:@"token=" options:NSCaseInsensitiveSearch range:tokenSearch];
+        if (hit.location == NSNotFound)
+            break;
+        NSUInteger start = NSMaxRange(hit);
+        NSUInteger end = start;
+        while (end < safe.length && ![stops characterIsMember:[safe characterAtIndex:end]])
+            end++;
+        if (end > start)
+            [safe replaceCharactersInRange:NSMakeRange(start, end - start) withString:@"<redacted>"];
+        NSUInteger next = MIN(start + 13, safe.length);
+        tokenSearch = NSMakeRange(next, safe.length - next);
+    }
     return safe;
 }
 
@@ -129,7 +175,14 @@ NSNotificationName const DSHLogBufferDidChangeNotification = @"DSHLogBufferDidCh
         if (self.persistentHandle != nil) {
             NSTimeInterval elapsed = -self.startedAt.timeIntervalSinceNow;
             NSString *record = [NSString stringWithFormat:@"+%8.3fs %@\n", elapsed, line];
-            [self.persistentHandle writeData:[record dataUsingEncoding:NSUTF8StringEncoding]];
+            NSData *data = [record dataUsingEncoding:NSUTF8StringEncoding];
+            if (self.persistentBytes + data.length > kMaxPersistentLogBytes) {
+                // Stop writing instead of growing without bound. The ring buffer
+                // still holds the recent history for the in-app log view.
+                [self stopPersisting];
+            } else {
+                [self writeDiagnosticRecord:data];
+            }
         }
         if (self.notifyPending)
             return;

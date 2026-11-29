@@ -48,6 +48,10 @@ extern NSNotificationName const DSHHarnessStateDidChangeNotification;
 
 @property (nonatomic, readonly) DSHHarnessState state;
 @property (nonatomic, readonly) uint16_t port;
+/// True when the cloud environment is selected and usable. Every branch that
+/// would otherwise launch or probe the local guest has to check this first:
+/// in the cloud there is no guest, no loopback port and no local process.
+@property (nonatomic, readonly, getter=isCloudMode) BOOL cloudMode;
 /// http://127.0.0.1:<port>/ once a port is chosen (may be nil before start).
 @property (nonatomic, readonly, nullable) NSURL *baseURL;
 @property (nonatomic, readonly) DSHLogBuffer *log;

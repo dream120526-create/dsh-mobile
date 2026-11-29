@@ -1,5 +1,5 @@
 #!/bin/sh
-# Launch the DeepSeek Harness web UI inside the DSH iOS app's Linux guest.
+# Launch the DeepSeek Harness web UI inside the DSH iOS app Linux guest.
 #
 # The iOS app runs this as the supervised foreground process and points its
 # WKWebView at http://127.0.0.1:$DSH_PORT once the server answers.
@@ -7,45 +7,63 @@
 #   DSH_PORT       listen port (default 3080)
 #   DSH_WORKSPACE  initial working directory offered as the workspace
 #   DSH_HOME       harness home (default /root/.dsh)
-export HOME=/root
-export DSH_HOME="${DSH_HOME:-/root/.dsh}"
-export DSH_WORKSPACE="${DSH_WORKSPACE:-/root/workspace}"
-PORT="${DSH_PORT:-3080}"
+#   DSH_LITE=1     skip the optional user-layer plugins (faster cold start)
+#
+# Exits non-zero on every failure instead of starting the server in the wrong
+# directory: cd used to fail silently and leave the agent rooted at /.
+set -eu
 
-mkdir -p "$DSH_WORKSPACE"
+export HOME=/root
+DSH_HOME="${DSH_HOME:-/root/.dsh}"
+DSH_WORKSPACE="${DSH_WORKSPACE:-/root/workspace}"
+PORT="${DSH_PORT:-3080}"
+export DSH_HOME DSH_WORKSPACE
+
+mkdir -p "$DSH_WORKSPACE" || { echo "[dsh-serve] cannot create $DSH_WORKSPACE" >&2; exit 1; }
+mkdir -p "$DSH_HOME" || { echo "[dsh-serve] cannot create $DSH_HOME" >&2; exit 1; }
 
 # Node 22 can cache compiled bytecode. This guest runs jitless under an emulator,
 # so without the cache every launch re-parses the same couple of hundred modules
 # and the readiness probe times out. The first boot fills it; later boots reuse it.
 export NODE_COMPILE_CACHE="${NODE_COMPILE_CACHE:-$DSH_HOME/v8-cache}"
-mkdir -p "$NODE_COMPILE_CACHE"
+mkdir -p "$NODE_COMPILE_CACHE" 2>/dev/null || echo "[dsh-serve] warning: no bytecode cache (read-only home?)"
 
-# Keep the patches this image ships in place. A harness home migrated from an
-# older image (see DSHRootUpgrader) carries that image's copies, which would
-# silently pin old settings — and would drop plugins this image adds, such as
-# the host bridge.
-mkdir -p "$DSH_HOME"
-# DSH_LITE=1 boots the minimal profile: the full one loads dsh-purge and the
-# Codex slider, which is what makes a cold start expensive on this hardware.
-if [ "${DSH_LITE:-0}" = "1" ]; then
-    install -m 0644 /usr/local/share/dsh/home-lite.patch.yml "$DSH_HOME/cordis.patch.yml"
-    echo "[dsh-serve] profile=lite"
-else
-    install -m 0644 /usr/local/share/dsh/home.patch.yml "$DSH_HOME/cordis.patch.yml"
-    echo "[dsh-serve] profile=full"
+# The image layer is applied on every launch through --patch, so it can never be
+# lost, and it can never overwrite anything the user changed.
+IMAGE_LAYER=/usr/local/share/dsh/image.patch.yml
+if [ ! -f "$IMAGE_LAYER" ]; then
+    echo "[dsh-serve] missing $IMAGE_LAYER" >&2
+    exit 1
 fi
-[ -d "$DSH_HOME/profiles/web" ] && install -m 0644 /usr/local/share/dsh/cordis.patch.yml "$DSH_HOME/profiles/web/cordis.patch.yml"
 
-# The web server composes its own index.html at request time, so patching the
-# bundled dsh-web-frontend files never reached the page. Language pinning and the
-# mount probe now live in the app as a WKUserScript (app/DSHPhoneProbe.js).
+# The optional layer is seeded exactly once. This file is where the plugin manager
+# writes when the user installs something from the web UI, so overwriting it on
+# boot silently deleted every plugin the user had added.
+USER_LAYER="$DSH_HOME/cordis.patch.yml"
+if [ "${DSH_LITE:-0}" = "1" ]; then
+    echo "[dsh-serve] profile=lite"
+elif [ ! -f "$USER_LAYER" ]; then
+    install -m 0644 /usr/local/share/dsh/home.patch.yml "$USER_LAYER"
+    echo "[dsh-serve] profile=full (seeded $USER_LAYER)"
+else
+    echo "[dsh-serve] profile=full (keeping the existing $USER_LAYER)"
+fi
+
+# The web profile now takes its sandbox/permission preset from the image layer, so
+# nothing is copied into it. Warn when it is missing: a profile without that layer
+# fails every tool call with SANDBOX_UNAVAILABLE.
+if [ ! -d "$DSH_HOME/profiles/web" ]; then
+    echo "[dsh-serve] warning: $DSH_HOME/profiles/web is missing; dsh will scaffold it" >&2
+fi
+
 echo "[dsh-serve] starting on port $PORT"
-echo "[dsh-serve] node $(node --version 2>&1) / dsh $(ls -d /usr/local/lib/node_modules/@deepseek-ai/dsh 2>/dev/null | wc -l)"
+echo "[dsh-serve] node $(node --version 2>&1)"
 
-cd "$DSH_WORKSPACE"
+cd "$DSH_WORKSPACE" || { echo "[dsh-serve] cannot enter $DSH_WORKSPACE" >&2; exit 1; }
 
 # --expose-internals: cordis-plugin-hmr needs Node internals; the prebuilt
 # node-addon-require-builtin shim has no musl build, so use the flag instead.
 exec node --expose-internals \
     /usr/local/lib/node_modules/@deepseek-ai/dsh/lib/bin.js \
-    web --host 127.0.0.1 --port "$PORT" --no-open "$@"
+    web --host 127.0.0.1 --port "$PORT" --no-open \
+    --patch "$IMAGE_LAYER" "$@"

@@ -50,11 +50,13 @@ for i in $(seq 1 "$LIMIT"); do
 done
 
 if [ "$ready" -eq 0 ]; then
-    echo "NOT READY within ${LIMIT}s"
+    echo "NOT READY within ${LIMIT}s" >&2
 fi
 
 echo "== serve.log (last 50 lines)"
 tail -50 "$WORK/serve.log" 2>/dev/null
 echo "== curl /api-free index"
 curl -s -o /dev/null -w 'http=%{http_code} bytes=%{size_download}\n' "http://127.0.0.1:$PORT/" || true
-exit 0
+# Fail the step when the server never came up. Exiting 0 here made this the one
+# check that could never catch the thing it exists to catch.
+exit $((1 - ready))

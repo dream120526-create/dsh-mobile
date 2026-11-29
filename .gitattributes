@@ -20,6 +20,12 @@
 *.md        text eol=lf
 Makefile    text eol=lf
 
+# Extensionless scripts shipped inside the guest image. The catch-all above only
+# marks a file text when git detects it, and one of these with a stray CR makes
+# the guest try to run "#!/bin/sh\r" and fail with "not found".
+rootfs/overlay/usr/local/bin/*        text eol=lf
+rootfs/overlay/usr/local/share/dsh/*  text eol=lf
+
 *.png binary
 *.jpg binary
 *.jpeg binary

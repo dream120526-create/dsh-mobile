@@ -30,8 +30,16 @@ typedef void (^DSHReadinessHandler)(BOOL ready, NSTimeInterval elapsed);
 
 @property (nonatomic, readonly, getter=isRunning) BOOL running;
 
-/// One-shot check: YES if the URL currently answers 2xx/3xx within `timeout`.
+/// One-shot check: YES if the URL answers below 500 within `timeout`.
 + (void)checkURL:(NSURL *)url timeout:(NSTimeInterval)timeout completion:(void (^)(BOOL alive))completion;
+
+/// Same check, also reporting the status code. "Up but refused this token" (401)
+/// is a different problem from "not listening yet", and the app used to treat
+/// both as healthy — which is why a stale token showed as a blank 401 page with
+/// no error anywhere in the UI.
++ (void)checkURL:(NSURL *)url
+         timeout:(NSTimeInterval)timeout
+  statusCompletion:(void (^)(BOOL alive, NSInteger statusCode))completion;
 
 @end
 
