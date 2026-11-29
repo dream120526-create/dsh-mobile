@@ -9,7 +9,7 @@
 #   verifies the stamp instead of redoing the rewrite every launch.
 - insert:
     - id: dsh-memory
-      name: /usr/local/lib/node_modules/dsh-plugin-memory/lib/index.js
+      name: dsh-plugin-memory
     - id: dsh-codex-excellent-slider
       name: dsh-codex-excellent-slider
     - id: dsh-purge

@@ -18,12 +18,10 @@ OUT="${OUT:-$ROOT/build/root.tar.gz}"
 ALPINE_VER=3.21
 ALPINE_TARBALL="alpine-minirootfs-${ALPINE_VER}.0-aarch64.tar.gz"
 ALPINE_URL="https://dl-cdn.alpinelinux.org/alpine/v${ALPINE_VER}/releases/aarch64/${ALPINE_TARBALL}"
-# Follow rootfs/staging/package.json. A hardcoded default here silently
-# downgraded the whole image to an old dsh whenever npm ci hiccupped.
-command -v node >/dev/null || die "node is required to read the pinned version"
-DSH_VERSION="${DSH_VERSION:-$(node -p "require(process.argv[1]).dependencies['@deepseek-ai/dsh']" "$ROOT/rootfs/staging/package.json")}"
-[ -n "$DSH_VERSION" ] || die "rootfs/staging/package.json has no @deepseek-ai/dsh pin"
-log "Pinned dsh: $DSH_VERSION"
+# Pinned dsh release. It must match rootfs/staging/package.json: the npm ci step
+# below compares the two, so a drift fails the build instead of quietly shipping
+# an image whose harness differs from the lockfile that was reviewed.
+DSH_VERSION="${DSH_VERSION:-0.2.2-rc.2}"
 
 log() { printf '\033[1;34m==> %s\033[0m\n' "$*"; }
 die() { printf '\033[1;31mERROR: %s\033[0m\n' "$*" >&2; exit 1; }
@@ -42,6 +40,7 @@ ish() {
 [ -x "$ISH_BUILD/ish" ] || die "iSH CLI not built. Run: (cd $ISH_SRC && meson setup build-arm64-release -Dguest_arch=arm64 --buildtype=release && ninja -C build-arm64-release)"
 [ -x "$ISH_BUILD/tools/fakefsify" ] || die "fakefsify not built in $ISH_BUILD/tools"
 command -v npm >/dev/null || die "npm is required on the host"
+log "Pinned dsh: $DSH_VERSION"
 
 mkdir -p "$WORK" "$(dirname "$OUT")"
 cd "$WORK"
@@ -123,7 +122,7 @@ test -f build/Release/pty.node
 # then drop in our patch layer.
 node --expose-internals /usr/local/lib/node_modules/@deepseek-ai/dsh/lib/bin.js --profile web --dump-config >/dev/null
 test -f /usr/local/share/dsh/image.patch.yml || { echo "missing image.patch.yml" >&2; exit 1; }
-test -f /usr/local/lib/node_modules/dsh-plugin-memory/lib/index.js || { echo "dsh-plugin-memory missing" >&2; exit 1; }
+test -f /root/node_modules/dsh-plugin-memory/lib/index.js || { echo "dsh-plugin-memory missing from the overlay" >&2; exit 1; }
 # Home-level layer: applies to every profile (see rootfs/overlay/.../home.patch.yml).
 install -m 0644 /usr/local/share/dsh/home.patch.yml /root/.dsh/cordis.patch.yml
 mkdir -p /root/workspace
