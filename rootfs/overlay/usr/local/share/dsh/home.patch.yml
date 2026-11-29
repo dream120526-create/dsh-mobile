@@ -1,16 +1,18 @@
-# dsh-ios-home-layer v1
-# Harness-home layer, seeded once into $DSH_HOME/cordis.patch.yml on first boot.
-# After that the file belongs to the user: plugins installed from the web UI write
-# to it, so dsh-serve must never overwrite it again.
+# dsh-ios-home-layer v2
+# Harness-home layer, seeded into $DSH_HOME/cordis.patch.yml on every launch.
 #
-# - dsh-memory is the long-term memory plugin (remember / recall / consolidate).
-# - dsh-codex-excellent-slider is the Codex-style reasoning slider.
-# - dsh-purge is pre-baked during the image build (its --apply rewrites harness
+# dsh-codex-excellent-slider is the Codex-style reasoning slider.
+# dsh-purge is pre-baked during the image build (its --apply rewrites harness
 #   files once, inside the emulator); autoApplyOnStart stays off so a boot only
-#   verifies the stamp instead of redoing the rewrite every launch.
+#   verifies the stamp instead of redoing the rewrite on every launch.
+#
+# dsh-memory is vendored at /root/node_modules/dsh-plugin-memory but NOT mounted:
+#   it declares inject = [systemPrompt, skills, agents], and with that service
+#   missing the entry never becomes ready, so the web server never prints its
+#   URL (the guest boot smoke hit 600 s with four log lines and no listener).
+#   Long-term memory is served by the memory skill + $DSH_HOME/memory instead;
+#   re-enable the entry once the agents service is present in this profile.
 - insert:
-    - id: dsh-memory
-      name: dsh-plugin-memory
     - id: dsh-codex-excellent-slider
       name: dsh-codex-excellent-slider
     - id: dsh-purge
