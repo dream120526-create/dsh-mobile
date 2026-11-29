@@ -116,6 +116,13 @@ install -m 0644 /usr/local/share/dsh/cordis.patch.yml /root/.dsh/profiles/web/co
 install -m 0644 /usr/local/share/dsh/home.patch.yml /root/.dsh/cordis.patch.yml
 mkdir -p /root/workspace
 # Slim down: build tooling is only needed for node-pty.
+# Pre-bake the purge patch. Its apply step rewrites the harness files and builds
+# its prompt; doing that at boot cost minutes under the emulator, so run it once
+# here and let the plugin only verify the stamp afterwards.
+export HOME=/root
+if [ -d /root/node_modules/dsh-purge ]; then
+    node /root/node_modules/dsh-purge/bin/dsh-purge.js --apply 2>&1 | tail -8 || echo "purge apply skipped"
+fi
 apk del --no-progress nodejs-dev python3 make g++ >/dev/null 2>&1 || true
 apk add --no-progress libstdc++ libgcc >/dev/null
 rm -rf /root/.npm /root/.cache /var/cache/apk/* /tmp/* /usr/local/lib/node_modules/node-pty/build/Release/obj.target

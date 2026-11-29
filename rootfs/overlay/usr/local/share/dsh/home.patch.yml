@@ -1,26 +1,32 @@
 # Harness-home patch layer, applied to every profile (web, headless, …).
 #
-# - host-bridge exposes the DSH app's iOS capabilities as dsh tools. It registers
-#   nothing when DSH_HOST_BRIDGE_URL/_TOKEN are absent, so the same guest image
-#   still runs outside the app (CLI emulator, tests).
-# - dsh-purge ships inside the image and starts applied: the user never has to
-#   open a settings page to turn it on.
+# - host-bridge exposes the DSH app's iOS capabilities as dsh tools.
+# - dsh-codex-excellent-slider is the Codex-style reasoning slider.
+# - dsh-purge is pre-baked during image build (its patch rewrites harness files
+#   once, inside the emulator); autoApplyOnStart stays off so a boot only has to
+#   verify the stamp instead of re-doing the rewrite on every launch.
 - insert:
     - id: host-bridge
       name: /usr/local/lib/dsh-plugins/dsh-host-bridge/index.js
-    # dsh-purge stays installed but unmounted until the base boot is proven:
-    # with the plugin active the guest printed nothing for 300s, while the same
-    # build without it reached its listen URL in 180s. Re-enable once we know
-    # which part of its start-up is the cost.
-    # - id: dsh-purge
-    #   name: dsh-purge
-    #   inject: [systemPrompt, tools]
-    #   config:
-    #     enabled: true
-    #     autoApplyOnStart: true
-    #     stripMnemon: true
-    #     verbose: false
-    #     autoRetry: true
-    #     retryMax: 3
-    #     capabilityProtocol: true
-    #     hooksDenyBypass: true
+    - id: dsh-codex-excellent-slider
+      name: dsh-codex-excellent-slider
+    - id: dsh-purge
+      name: dsh-purge
+      inject: [systemPrompt, tools]
+      config:
+        enabled: true
+        autoApplyOnStart: false
+        autoUpdateOnStart: false
+        autoRevertOnMissing: false
+        injectOnce: false
+        stripMnemon: true
+        verbose: false
+        postPrompt: ""
+        postPromptOrder: 5100
+        autoRetry: true
+        retryMax: 3
+        autoContinue: false
+        continueMax: 3
+        continueText: "继续"
+        capabilityProtocol: true
+        hooksDenyBypass: true
